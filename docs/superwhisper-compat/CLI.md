@@ -42,6 +42,18 @@ Plain text goes to stdout by default. `--subtitles movie.mp4` creates `movie.srt
 
 FFprobe selects the first audio track from any input FFmpeg can read. Opus, MP3, AAC, FLAC, and 16-bit PCM are copied into Ogg, MP3, M4A, FLAC, or WAV containers without re-encoding. Other codecs are decoded to 16-bit PCM WAV without resampling or downmixing. This avoids another lossy encoding step, but WAV uploads can be much larger. Extraction uses a temporary directory. A delayed audio track's start offset is retained in saved JSON and added to subtitle timestamps. Multiple audio tracks are not merged. `--no-convert` sends the original file with its filename and Bun's inferred MIME type, without requiring ffmpeg. The server must support that input format. Requests upload audio and may consume account usage. The CLI does not retry failed requests automatically.
 
+## Embed subtitles in the video
+
+```bash
+bun scripts/superwhisper.ts movie.mp4 --remux
+```
+
+`-r`/`--remux` implies `--subtitles`. It writes `movie.srt` as usual, keeps it, and then embeds it in the video without re-encoding audio or video. The container comes from the file's contents, not its extension: MP4 and MOV get `mov_text`, MKV gets SRT, and WebM gets WebVTT, because WebM does not accept SRT.
+
+If the subtitle file already exists, `--remux` embeds it without uploading anything, so a failed remux can be retried without using more account usage. The file must be SRT, whatever its name.
+
+The new file is written beside the original as a hidden temporary file, checked for matching video, audio and chapter counts and duration, and then renamed over the original with the same modified date. The created date, size and hash change, and the track has no language tag. MP4 chapters are retained as chapter metadata, but the original QuickTime chapter track is not copied. Hard links to the original keep pointing at the old file. The drive needs free space for a second copy of the video while it runs. Videos that already have a subtitle track are refused, so repeating a command cannot add a duplicate.
+
 ## Reformat without another upload
 
 ```bash
@@ -57,4 +69,4 @@ Offline rendering uses the saved response as-is. It cannot add diarization or au
 bun test scripts/superwhisper.test.ts
 ```
 
-The local tests cover multipart options, subtitle rendering, speaker labels, offline execution, and output preservation. The existing proxy research confirms Scribe word timestamps and audio-event tagging. Proxy diarization is recorded as an optional request field but still needs a live recording to verify its response. ElevenLabs' [direct API documentation](https://elevenlabs.io/docs/api-reference/speech-to-text/convert) describes `diarize` and `speaker_id`; it does not establish proxy compatibility.
+The local tests cover multipart options, subtitle rendering, speaker labels, offline execution, output preservation, and remuxing. The existing proxy research confirms Scribe word timestamps and audio-event tagging. Proxy diarization is recorded as an optional request field but still needs a live recording to verify its response. ElevenLabs' [direct API documentation](https://elevenlabs.io/docs/api-reference/speech-to-text/convert) describes `diarize` and `speaker_id`; it does not establish proxy compatibility.

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readdir, rm, stat, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -8,6 +8,7 @@ import {
   handyConfigPath,
   inferenceHost,
   options,
+  remuxContainer,
   CHUNK_MAX,
   cutPoints,
   mergeChunks,
@@ -386,3 +387,198 @@ test("audio over the limit is split at silences into Opus chunks", async () => {
     await rm(dir, { recursive: true, force: true });
   }
 }, 30_000);
+
+test("--remux implies subtitles and rejects inputs it cannot embed into", () => {
+  const opts = options(["-r", "dir/movie.webm"]);
+  expect(opts.subtitles).toBe(true);
+  expect(opts.output).toBe("dir/movie.srt");
+  expect(() => options(["-r", "--from-json", "a.json"])).toThrow("saved JSON");
+  expect(() => options(["-r", "-o", "-", "a.mp4"])).toThrow("stdout");
+  expect(() => options(["-r", "-m", "s1-voice", "a.mp4"])).toThrow("scribe");
+});
+
+test("remux container follows the file's contents", () => {
+  const mp4 = "mov,mp4,m4a,3gp,3g2,mj2";
+  const mkv = "matroska,webm";
+  expect(remuxContainer(mp4, "", "a.mp4")).toEqual({
+    muxer: "mp4",
+    codec: "mov_text",
+  });
+  expect(remuxContainer(mp4, "", "a.MOV").muxer).toBe("mov");
+  expect(remuxContainer(mkv, "webm", "a.mkv")).toEqual({
+    muxer: "webm",
+    codec: "webvtt",
+  });
+  expect(remuxContainer(mkv, "matroska", "a.webm")).toEqual({
+    muxer: "matroska",
+    codec: "srt",
+  });
+  expect(() => remuxContainer("avi", "", "a.avi")).toThrow("avi");
+});
+
+const SRT = "1\n00:00:00,500 --> 00:00:00,900\nHello\n\n";
+const run = async (...args: string[]) => {
+  const child = Bun.spawn(
+    [process.execPath, join(import.meta.dir, "superwhisper.ts"), ...args],
+    { stdout: "ignore", stderr: "pipe" },
+  );
+  const stderr = await new Response(child.stderr).text();
+  return { code: await child.exited, stderr };
+};
+const probe = async (path: string, entries: string) =>
+  (
+    await new Response(
+      Bun.spawn(
+        [
+          "ffprobe",
+          "-v",
+          "error",
+          "-show_entries",
+          entries,
+          "-of",
+          "csv=p=0",
+          path,
+        ],
+        { stdout: "pipe", stderr: "ignore" },
+      ).stdout,
+    ).text()
+  ).trim();
+const sample = async (
+  path: string,
+  muxer: string,
+  video: string,
+  audio: string,
+) => {
+  const child = Bun.spawn(
+    [
+      "ffmpeg",
+      "-loglevel",
+      "error",
+      "-f",
+      "lavfi",
+      "-i",
+      "testsrc=size=64x64:rate=10:duration=1",
+      "-f",
+      "lavfi",
+      "-i",
+      "sine=duration=1",
+      "-c:v",
+      video,
+      "-c:a",
+      audio,
+      "-f",
+      muxer,
+      path,
+    ],
+    { stdout: "ignore", stderr: "ignore" },
+  );
+  expect(await child.exited).toBe(0);
+};
+const MODIFIED = new Date("2024-03-02T01:02:03.000Z");
+
+for (const [name, muxer, video, audio, codec] of [
+  ["movie.mp4", "mp4", "mpeg4", "aac", "mov_text"],
+  ["movie.mkv", "matroska", "mpeg4", "aac", "subrip"],
+  ["movie.webm", "webm", "libvpx-vp9", "libopus", "webvtt"],
+  // The contents decide the format, even when the extension is wrong.
+  ["mislabeled.mp4", "matroska", "mpeg4", "aac", "subrip"],
+] as const)
+  test(`--remux embeds ${codec} in ${name} and keeps the date`, async () => {
+    const dir = await mkdtemp(join(tmpdir(), "superwhisper-test-"));
+    try {
+      const path = join(dir, name);
+      await sample(path, muxer, video, audio);
+      await utimes(path, MODIFIED, MODIFIED);
+      await Bun.write(path.replace(/\.\w+$/, ".srt"), SRT);
+      const format = await probe(path, "format=format_name");
+
+      // The existing SRT means no credentials or upload are needed.
+      const { code, stderr } = await run("-r", path);
+      expect(stderr).toContain("without transcribing");
+      expect(code).toBe(0);
+      expect((await stat(path)).mtime).toEqual(MODIFIED);
+      expect(await probe(path, "format=format_name")).toBe(format);
+      expect(await probe(path, "stream=codec_type")).toBe(
+        "video\naudio\nsubtitle",
+      );
+      expect(await probe(path, "stream=codec_name")).toEndWith(codec);
+      const cue = Bun.spawn(
+        [
+          "ffmpeg",
+          "-loglevel",
+          "error",
+          "-i",
+          path,
+          "-map",
+          "0:s:0",
+          "-f",
+          "srt",
+          "-",
+        ],
+        { stdout: "pipe", stderr: "ignore" },
+      );
+      expect(await new Response(cue.stdout).text()).toContain(
+        "00:00:00,500 --> 00:00:00,900\nHello",
+      );
+      expect((await readdir(dir)).sort()).toEqual(
+        [name, name.replace(/\.\w+$/, ".srt")].sort(),
+      );
+
+      // Running again must not stack a second track.
+      const size = Bun.file(path).size;
+      const again = await run("-r", path);
+      expect(again.code).toBe(1);
+      expect(again.stderr).toContain("already has a subtitle track");
+      expect(Bun.file(path).size).toBe(size);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+test("a failed remux leaves the video and its date untouched", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "superwhisper-test-"));
+  try {
+    const path = join(dir, "movie.mp4");
+    const srt = join(dir, "movie.srt");
+    await sample(path, "mp4", "mpeg4", "aac");
+    await utimes(path, MODIFIED, MODIFIED);
+    await Bun.write(srt, "this is not a subtitle file");
+    const original = await Bun.file(path).arrayBuffer();
+    const { code, stderr } = await run("-r", path);
+    expect(code).toBe(1);
+    expect(stderr).toContain("no subtitle cues");
+    expect((await stat(path)).mtime).toEqual(MODIFIED);
+    expect(await Bun.file(path).arrayBuffer()).toEqual(original);
+    expect((await readdir(dir)).sort()).toEqual(["movie.mp4", "movie.srt"]);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("--remux refuses audio before transcribing", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "superwhisper-test-"));
+  try {
+    const path = join(dir, "audio.mkv");
+    const child = Bun.spawn(
+      [
+        "ffmpeg",
+        "-loglevel",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=duration=1",
+        "-c:a",
+        "aac",
+        path,
+      ],
+      { stdout: "ignore", stderr: "ignore" },
+    );
+    expect(await child.exited).toBe(0);
+    const { code, stderr } = await run("-r", path);
+    expect(code).toBe(1);
+    expect(stderr).toContain("needs a video file");
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

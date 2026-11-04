@@ -1,8 +1,19 @@
 #!/usr/bin/env bun
 import { parseArgs } from "node:util";
-import { open, mkdtemp, rm, readFile } from "node:fs/promises";
+import { rmSync } from "node:fs";
+import {
+  chmod,
+  open,
+  mkdtemp,
+  realpath,
+  rename,
+  rm,
+  readFile,
+  stat,
+  utimes,
+} from "node:fs/promises";
 import { tmpdir, homedir } from "node:os";
-import { join, resolve, parse, basename } from "node:path";
+import { join, resolve, parse, basename, extname } from "node:path";
 
 const API = "https://api.superwhisper.com";
 const USER_AGENT =
@@ -10,6 +21,9 @@ const USER_AGENT =
 const HELP = `Usage: bun scripts/superwhisper.ts [options] <audio-or-video-file>
 
   -s, --subtitles          Output SRT instead of plain text
+  -r, --remux              Also embed the subtitles in the video, in place,
+                           keeping its modified date. Implies --subtitles.
+                           An existing SRT is reused instead of transcribing.
   -m, --model MODEL        scribe (default) or s1-voice
   -d, --diarize            Request speaker labels, preserved as speaker_0, etc.
       --tag-audio-events   Request sound labels such as (laughter)
@@ -42,6 +56,7 @@ export function options(args: string[]) {
     options: {
       help: { type: "boolean", short: "h" },
       subtitles: { type: "boolean", short: "s" },
+      remux: { type: "boolean", short: "r" },
       model: { type: "string", short: "m", default: "scribe" },
       diarize: { type: "boolean", short: "d" },
       "tag-audio-events": { type: "boolean" },
@@ -63,10 +78,15 @@ export function options(args: string[]) {
     );
   if (values["tag-audio-events"] && values["no-tag-audio-events"])
     throw new Error("Choose only one audio-event flag.");
+  if (values.remux && values["from-json"])
+    throw new Error("--remux needs the video as input, not saved JSON.");
+  if (values.remux && values.output === "-")
+    throw new Error("--remux needs a subtitle file, not stdout.");
+  const subtitles = values.subtitles || values.remux;
   if (
     !values["from-json"] &&
     values.model === "s1-voice" &&
-    (values.subtitles ||
+    (subtitles ||
       values.diarize ||
       values["tag-audio-events"] ||
       values["no-tag-audio-events"])
@@ -80,10 +100,8 @@ export function options(args: string[]) {
     values.output === "-"
       ? undefined
       : (values.output ??
-        (values.subtitles
-          ? join(parsed.dir, `${parsed.name}.srt`)
-          : undefined));
-  return { ...values, output, input };
+        (subtitles ? join(parsed.dir, `${parsed.name}.srt`) : undefined));
+  return { ...values, subtitles, output, input };
 }
 type Options = ReturnType<typeof options>;
 type Word = { text: string; start: number; end: number; speaker?: string };
@@ -647,14 +665,19 @@ export function cutPoints(length: number, quiet: Silence[]) {
     cuts.unshift(points[i]!.at);
   return cuts;
 }
-async function ffmpeg(args: string[]) {
+async function ffmpeg(
+  args: string[],
+  failure = "ffmpeg could not extract the audio track.",
+) {
   const child = Bun.spawn(["ffmpeg", "-hide_banner", "-nostdin", ...args], {
     stdout: "ignore",
     stderr: "pipe",
   });
   const log = await new Response(child.stderr).text();
-  if ((await child.exited) !== 0)
-    throw new Error("ffmpeg could not extract the audio track.");
+  if ((await child.exited) !== 0) {
+    const detail = log.trim().split("\n").at(-1);
+    throw new Error(detail ? `${failure} ${detail}` : failure);
+  }
   return log;
 }
 export async function prepareAudio(
@@ -786,6 +809,143 @@ export async function prepareAudio(
   return { chunks: [{ path: opus, mime: "audio/ogg", start: 0 }], offset };
 }
 
+// FFprobe reports MP4 and MOV as one family, and Matroska and WebM as another.
+export function remuxContainer(
+  formatName: string,
+  header: string,
+  path: string,
+) {
+  const names = formatName.split(",");
+  if (names.includes("mp4"))
+    return {
+      muxer: extname(path).toLowerCase() === ".mov" ? "mov" : "mp4",
+      codec: "mov_text",
+    };
+  if (names.includes("matroska"))
+    return header.includes("webm")
+      ? { muxer: "webm", codec: "webvtt" }
+      : { muxer: "matroska", codec: "srt" };
+  throw new Error(
+    `--remux supports MP4, MOV, MKV and WebM, not ${formatName || "this file"}.`,
+  );
+}
+async function mediaInfo(path: string) {
+  const probe = Bun.spawn(
+    [
+      "ffprobe",
+      "-v",
+      "error",
+      "-show_chapters",
+      "-show_entries",
+      "stream=codec_type,codec_name:format=format_name,duration",
+      "-of",
+      "json",
+      path,
+    ],
+    { stdout: "pipe", stderr: "ignore" },
+  );
+  const raw = await new Response(probe.stdout).text();
+  if ((await probe.exited) !== 0)
+    throw new Error("ffprobe could not inspect the video.");
+  const info = JSON.parse(raw) as {
+    streams?: { codec_type?: string; codec_name?: string }[];
+    chapters?: unknown[];
+    format?: { format_name?: string; duration?: string };
+  };
+  const streams = info.streams ?? [];
+  return {
+    formatName: info.format?.format_name ?? "",
+    duration: Number(info.format?.duration),
+    chapters: info.chapters?.length ?? 0,
+    streams,
+    count: (type: string) =>
+      streams.filter((stream) => stream.codec_type === type).length,
+  };
+}
+// Runs before transcribing, so an unusable video costs no account usage.
+async function remuxTarget(input: string) {
+  // Follow symlinks so the replacement lands on the real file.
+  const path = await realpath(input);
+  const info = await mediaInfo(path);
+  const header = await Bun.file(path).slice(0, 64).text();
+  const container = remuxContainer(info.formatName, header, path);
+  if (!info.count("video")) throw new Error("--remux needs a video file.");
+  if (info.count("subtitle"))
+    throw new Error("The video already has a subtitle track. Not adding one.");
+  return { path, container, info };
+}
+type RemuxTarget = Awaited<ReturnType<typeof remuxTarget>>;
+async function embedSubtitles(
+  { path, container, info }: RemuxTarget,
+  subtitles: string,
+  log: Log,
+) {
+  // FFmpeg accepts a file with no cues and would embed an empty track.
+  if (!(await Bun.file(subtitles).text()).includes("-->"))
+    throw new Error(`${subtitles} has no subtitle cues. Original kept.`);
+  const before = await stat(path);
+  const { dir, base } = parse(path);
+  // A sibling keeps the final rename atomic, on the same filesystem.
+  const temporary = join(
+    dir,
+    `.${base}.${crypto.randomUUID().slice(0, 8)}.remux`,
+  );
+  const abort = () => {
+    rmSync(temporary, { force: true });
+    process.exit(130);
+  };
+  process.once("SIGINT", abort);
+  process.once("SIGTERM", abort);
+  try {
+    log(`Embedding subtitles as ${container.codec} in ${container.muxer}...`);
+    const start = performance.now();
+    await ffmpeg(
+      [
+        "-loglevel",
+        "error",
+        "-n",
+        "-i",
+        path,
+        "-f",
+        "srt",
+        "-i",
+        resolve(subtitles),
+        "-map",
+        "0",
+        "-map",
+        "1",
+        "-c",
+        "copy",
+        "-c:s",
+        container.codec,
+        "-f",
+        container.muxer,
+        temporary,
+      ],
+      "ffmpeg could not embed the subtitles.",
+    );
+    // The original is about to be replaced, so confirm the copy kept everything.
+    const after = await mediaInfo(temporary);
+    if (
+      after.count("video") !== info.count("video") ||
+      after.count("audio") !== info.count("audio") ||
+      after.count("subtitle") !== 1 ||
+      after.chapters !== info.chapters ||
+      after.duration < info.duration - 1
+    )
+      throw new Error("Remuxed video failed verification. Original kept.");
+    await utimes(temporary, before.atimeMs / 1000, before.mtimeMs / 1000);
+    // Some mounts, such as NTFS and exFAT, do not support changing the mode.
+    await chmod(temporary, before.mode).catch(() => {});
+    await rename(temporary, path);
+    log(`Embedded subtitles in ${since(start)}, keeping the modified date.`);
+  } finally {
+    process.off("SIGINT", abort);
+    process.off("SIGTERM", abort);
+    await rm(temporary, { force: true });
+  }
+}
+
 async function main() {
   const opts = options(process.argv.slice(2));
   if (opts.help) {
@@ -795,9 +955,17 @@ async function main() {
   const input = Bun.file(opts.input);
   if (!(await input.exists()) || input.size === 0)
     throw new Error("Input file is missing or empty.");
-  const headers = opts["from-json"]
-    ? undefined
-    : await loadCredentials(process.env, opts["handy-config"]);
+  const target = opts.remux ? await remuxTarget(opts.input) : undefined;
+  // A missing file has size 0. Reuse also lets a failed remux retry for free.
+  const reuse = target !== undefined && Bun.file(opts.output!).size > 0;
+  if (reuse && opts["save-json"])
+    throw new Error(
+      `${opts.output} already exists, so there is no response to save. Remove it or drop --save-json.`,
+    );
+  const headers =
+    opts["from-json"] || reuse
+      ? undefined
+      : await loadCredentials(process.env, opts["handy-config"]);
   const destinations = [opts.output, opts["save-json"]].filter(
     (p): p is string => p !== undefined,
   );
@@ -807,6 +975,11 @@ async function main() {
     new Set(paths).size !== paths.length
   )
     throw new Error("Input and output paths must be distinct.");
+  if (reuse) {
+    status(`Using existing ${opts.output} without transcribing.`);
+    await embedSubtitles(target, opts.output!, status);
+    return;
+  }
   // Reserve output names before consuming account usage. Exclusive creation also rejects symlinks.
   const outputs = new Map<string, Awaited<ReturnType<typeof open>>>();
   const completed = new Set<string>();
@@ -868,6 +1041,7 @@ async function main() {
     }
     if (temporary) await rm(temporary, { recursive: true, force: true });
   }
+  if (target) await embedSubtitles(target, opts.output!, status);
 }
 if (import.meta.main) {
   main().catch((error: unknown) => {
