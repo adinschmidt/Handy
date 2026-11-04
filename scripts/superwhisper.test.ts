@@ -582,3 +582,81 @@ test("--remux refuses audio before transcribing", async () => {
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("several inputs each get their own output", () => {
+  const opts = options(["-s", "dir/a.mp4", "b.webm"]);
+  expect(opts.files).toEqual([
+    { input: "dir/a.mp4", output: "dir/a.srt" },
+    { input: "b.webm", output: "b.srt" },
+  ]);
+  expect(options(["a.mp4", "b.mp4"]).files[1]!.output).toBeUndefined();
+  expect(() => options([])).toThrow("Expected an input file");
+  expect(() => options(["-s", "-o", "x.srt", "a.mp4", "b.mp4"])).toThrow(
+    "only one input",
+  );
+  expect(() => options(["-o", "-", "a.mp4", "b.mp4"])).toThrow(
+    "only one input",
+  );
+  expect(() => options(["--save-json", "x.json", "a.mp4", "b.mp4"])).toThrow(
+    "only one input",
+  );
+});
+
+test("inputs that share a subtitle path are refused before any work", () => {
+  expect(() => options(["-r", "a.mp4", "a.webm"])).toThrow("would both use");
+  expect(() => options(["-s", "./a.mp4", "a.mkv"])).toThrow("would both use");
+  expect(options(["a.mp4", "a.webm"]).files).toHaveLength(2);
+});
+
+test("a failed input does not stop the rest and sets the exit code", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "superwhisper-test-"));
+  try {
+    const [first, missing, last] = ["a", "missing", "c"].map((name) =>
+      join(dir, `${name}.json`),
+    ) as [string, string, string];
+    await Bun.write(first, JSON.stringify(response));
+    await Bun.write(last, JSON.stringify(response));
+    const { code, stderr } = await run(
+      "--from-json",
+      "-s",
+      first,
+      missing,
+      last,
+    );
+    expect(code).toBe(1);
+    expect(stderr).toContain("[2/3]");
+    expect(stderr).toContain("Finished 2 of 3 files.");
+    expect(stderr).toContain(`Failed ${missing}: Input file is missing`);
+    const srt = render(response, true, false);
+    expect(await Bun.file(join(dir, "a.srt")).text()).toBe(srt);
+    expect(await Bun.file(join(dir, "c.srt")).text()).toBe(srt);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("--remux handles several videos in different containers", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "superwhisper-test-"));
+  try {
+    const mp4 = join(dir, "a.mp4");
+    const mkv = join(dir, "b.mkv");
+    await sample(mp4, "mp4", "mpeg4", "aac");
+    await sample(mkv, "matroska", "mpeg4", "aac");
+    await Bun.write(join(dir, "a.srt"), SRT);
+    await Bun.write(join(dir, "b.srt"), SRT);
+    await utimes(mp4, MODIFIED, MODIFIED);
+    await utimes(mkv, MODIFIED, MODIFIED);
+    const { code, stderr } = await run("-r", mp4, mkv);
+    expect(stderr).toContain("Finished 2 of 2 files.");
+    expect(code).toBe(0);
+    for (const [path, codec] of [
+      [mp4, "mov_text"],
+      [mkv, "subrip"],
+    ] as const) {
+      expect(await probe(path, "stream=codec_name")).toEndWith(codec);
+      expect((await stat(path)).mtime).toEqual(MODIFIED);
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

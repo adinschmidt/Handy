@@ -42,6 +42,14 @@ Plain text goes to stdout by default. `--subtitles movie.mp4` creates `movie.srt
 
 FFprobe selects the first audio track from any input FFmpeg can read. Opus, MP3, AAC, FLAC, and 16-bit PCM are copied into Ogg, MP3, M4A, FLAC, or WAV containers without re-encoding. Other codecs are decoded to 16-bit PCM WAV without resampling or downmixing. This avoids another lossy encoding step, but WAV uploads can be much larger. Extraction uses a temporary directory. A delayed audio track's start offset is retained in saved JSON and added to subtitle timestamps. Multiple audio tracks are not merged. `--no-convert` sends the original file with its filename and Bun's inferred MIME type, without requiring ffmpeg. The server must support that input format. Requests upload audio and may consume account usage. The CLI does not retry failed requests automatically.
 
+## Several files
+
+```bash
+bun scripts/superwhisper.ts --subtitles *.mp4
+```
+
+Files run one at a time, with `[2/5]` progress on stderr. A failed file does not stop the rest. The failures are listed at the end and the exit code is 1. `--output` and `--save-json` accept only one input file. Plain text from several files goes to stdout with no separator, so use `--subtitles` to get one file per input. Inputs that would share a subtitle file, such as `a.mp4` and `a.webm`, are refused before any work starts.
+
 ## Embed subtitles in the video
 
 ```bash

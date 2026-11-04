@@ -18,7 +18,7 @@ import { join, resolve, parse, basename, extname } from "node:path";
 const API = "https://api.superwhisper.com";
 const USER_AGENT =
   "superwhisper/2.16.6 (com.superduper.superwhisper; build:2.16.6; macOS 26.5.2) Alamofire/5.8.0";
-const HELP = `Usage: bun scripts/superwhisper.ts [options] <audio-or-video-file>
+const HELP = `Usage: bun scripts/superwhisper.ts [options] <audio-or-video-file>...
 
   -s, --subtitles          Output SRT instead of plain text
   -r, --remux              Also embed the subtitles in the video, in place,
@@ -39,6 +39,8 @@ const HELP = `Usage: bun scripts/superwhisper.ts [options] <audio-or-video-file>
   -h, --help              Show help
 
 Subtitles default to <input-basename>.srt beside the input; text uses stdout.
+Several files run one at a time, and a failure does not stop the rest.
+--output and --save-json accept only one input file.
 Requires Bun, ffmpeg and ffprobe unless --no-convert or --from-json is used.
 SW_X_ID, SW_X_LICENSE, SW_X_SIGNATURE override saved Handy credentials.
 Missing values are read from Handy settings without changing the file.
@@ -69,9 +71,16 @@ export function options(args: string[]) {
       "no-convert": { type: "boolean" },
     },
   });
-  if (values.help) return { ...values, input: "" };
-  if (positionals.length !== 1)
-    throw new Error("Expected exactly one input file. Use --help for usage.");
+  if (values.help)
+    return {
+      ...values,
+      input: "",
+      files: [] as { input: string; output: string | undefined }[],
+    };
+  if (!positionals.length)
+    throw new Error("Expected an input file. Use --help for usage.");
+  if (positionals.length > 1 && (values.output || values["save-json"]))
+    throw new Error("--output and --save-json accept only one input file.");
   if (!["scribe", "s1-voice"].includes(values.model))
     throw new Error(
       "--model must be scribe or s1-voice. The proxy chooses the Scribe revision.",
@@ -94,14 +103,27 @@ export function options(args: string[]) {
     throw new Error(
       "Subtitles, diarization, and audio-event options require --model scribe.",
     );
-  const input = positionals[0]!;
-  const parsed = parse(input);
-  const output =
-    values.output === "-"
-      ? undefined
-      : (values.output ??
-        (subtitles ? join(parsed.dir, `${parsed.name}.srt`) : undefined));
-  return { ...values, subtitles, output, input };
+  const files = positionals.map((input) => {
+    const parsed = parse(input);
+    const output =
+      values.output === "-"
+        ? undefined
+        : (values.output ??
+          (subtitles ? join(parsed.dir, `${parsed.name}.srt`) : undefined));
+    return { input, output };
+  });
+  // With --remux, the second file would otherwise embed the first file's subtitles.
+  const claimed = new Map<string, string>();
+  for (const { input, output } of files) {
+    if (!output) continue;
+    const other = claimed.get(resolve(output));
+    if (other)
+      throw new Error(
+        `${other} and ${input} would both use ${output}. Run them separately with --output.`,
+      );
+    claimed.set(resolve(output), input);
+  }
+  return { ...values, subtitles, files, ...files[0]! };
 }
 type Options = ReturnType<typeof options>;
 type Word = { text: string; start: number; end: number; speaker?: string };
@@ -875,6 +897,9 @@ async function remuxTarget(input: string) {
   return { path, container, info };
 }
 type RemuxTarget = Awaited<ReturnType<typeof remuxTarget>>;
+function message(error: unknown) {
+  return error instanceof Error ? error.message : "Operation failed.";
+}
 async function embedSubtitles(
   { path, container, info }: RemuxTarget,
   subtitles: string,
@@ -952,6 +977,26 @@ async function main() {
     console.log(HELP);
     return;
   }
+  if (opts.files.length === 1) return processFile(opts);
+  const failed: string[] = [];
+  for (const [i, file] of opts.files.entries()) {
+    status(`[${i + 1}/${opts.files.length}] ${file.input}`);
+    try {
+      await processFile({ ...opts, ...file });
+    } catch (error) {
+      const reason = message(error);
+      status(`Failed: ${reason}`);
+      failed.push(`${file.input}: ${reason}`);
+    }
+  }
+  const total = opts.files.length;
+  status(`Finished ${total - failed.length} of ${total} files.`);
+  if (failed.length) {
+    for (const failure of failed) status(`Failed ${failure}`);
+    process.exitCode = 1;
+  }
+}
+async function processFile(opts: Options) {
   const input = Bun.file(opts.input);
   if (!(await input.exists()) || input.size === 0)
     throw new Error("Input file is missing or empty.");
@@ -1046,9 +1091,7 @@ async function main() {
 if (import.meta.main) {
   main().catch((error: unknown) => {
     clearBar();
-    console.error(
-      `superwhisper: ${error instanceof Error ? error.message : "Operation failed."}`,
-    );
+    console.error(`superwhisper: ${message(error)}`);
     process.exitCode = 1;
   });
 }
