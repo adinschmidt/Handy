@@ -1,5 +1,6 @@
 use crate::settings::SuperwhisperCredentials;
 use anyhow::{anyhow, Result};
+use futures_util::{stream, StreamExt, TryStreamExt};
 use reqwest::multipart::Form;
 use serde::Deserialize;
 
@@ -7,6 +8,15 @@ const API_BASE_URL: &str = "https://api.superwhisper.com";
 const TRANSCRIPT_PATH: &str = "elevenlabs/v1/transcribe";
 pub(super) use crate::settings::SUPERWHISPER_USER_AGENT as USER_AGENT;
 const ACCEPT_LANGUAGE: &str = "en-CA,en-US;q=0.9,en;q=0.8";
+/// Superwhisper rejects recordings over 15 minutes with HTTP 413, so longer
+/// dictations are sent as several requests of at most 14 minutes (at 16 kHz).
+pub(super) const CHUNK_MAX_SAMPLES: usize = 14 * 60 * 16_000;
+/// A cut may move up to 1/28 of the chunk limit (30 seconds) before its ideal
+/// position to reach a quieter moment.
+const CUT_SEARCH_FRACTION: usize = 28;
+/// Loudness is compared over 100 ms frames when choosing a cut.
+const CUT_FRAME_SAMPLES: usize = 1_600;
+pub(super) const PARALLEL_UPLOADS: usize = 3;
 
 pub(super) fn normalize_language(language: &str) -> Option<String> {
     let language = language.trim().to_ascii_lowercase();
@@ -54,6 +64,56 @@ async fn transcribe_at(
     keyterms: &[String],
     tag_audio_events: Option<bool>,
 ) -> Result<super::ProviderTranscript> {
+    transcribe_chunked_at(
+        base_url,
+        credentials,
+        samples,
+        language,
+        keyterms,
+        tag_audio_events,
+        CHUNK_MAX_SAMPLES,
+    )
+    .await
+}
+
+/// Split `samples` into ranges of at most `max` samples, cutting at the
+/// quietest moment shortly before each evenly spaced boundary so a cut lands
+/// between words where possible.
+pub(super) fn chunk_ranges(samples: &[f32], max: usize) -> Vec<std::ops::Range<usize>> {
+    let max = max.max(1);
+    let window = max / CUT_SEARCH_FRACTION;
+    let mut ranges = Vec::new();
+    let mut start = 0;
+    while samples.len() - start > max {
+        let remaining = samples.len() - start;
+        let ideal = start + remaining / remaining.div_ceil(max);
+        let search_start = ideal - window.min(ideal - start - 1);
+        let cut = samples[search_start..ideal]
+            .as_chunks::<CUT_FRAME_SAMPLES>()
+            .0
+            .iter()
+            .map(|frame| frame.iter().map(|sample| sample * sample).sum::<f32>())
+            .enumerate()
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map_or(ideal, |(index, _)| {
+                search_start + index * CUT_FRAME_SAMPLES + CUT_FRAME_SAMPLES / 2
+            });
+        ranges.push(start..cut);
+        start = cut;
+    }
+    ranges.push(start..samples.len());
+    ranges
+}
+
+async fn transcribe_chunked_at(
+    base_url: &str,
+    credentials: SuperwhisperCredentials<'_>,
+    samples: &[f32],
+    language: Option<&str>,
+    keyterms: &[String],
+    tag_audio_events: Option<bool>,
+    chunk_max: usize,
+) -> Result<super::ProviderTranscript> {
     // Validate here too so malformed imported settings never reach the network.
     let credentials = SuperwhisperCredentials::new(
         credentials.x_id,
@@ -61,6 +121,50 @@ async fn transcribe_at(
         credentials.x_signature,
     )
     .map_err(|error| anyhow!(error))?;
+    let credentials = &credentials;
+    let responses: Vec<Response> = stream::iter(chunk_ranges(samples, chunk_max))
+        .map(|range| {
+            transcribe_chunk(
+                base_url,
+                credentials,
+                &samples[range],
+                language,
+                keyterms,
+                tag_audio_events,
+            )
+        })
+        .buffered(PARALLEL_UPLOADS)
+        .try_collect()
+        .await?;
+    let text = responses
+        .iter()
+        .map(|response| response.text.trim())
+        .filter(|text| !text.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    let mut transcript = super::ProviderTranscript::plain(if responses.len() == 1 {
+        responses[0].text.clone()
+    } else {
+        text
+    });
+    for word in responses
+        .into_iter()
+        .flat_map(|response| response.words)
+        .filter(|word| word.word_type == "audio_event" && !word.text.is_empty())
+    {
+        transcript.protect(word.text);
+    }
+    Ok(transcript)
+}
+
+async fn transcribe_chunk(
+    base_url: &str,
+    credentials: &SuperwhisperCredentials<'_>,
+    samples: &[f32],
+    language: Option<&str>,
+    keyterms: &[String],
+    tag_audio_events: Option<bool>,
+) -> Result<Response> {
     let mut form = Form::new().part("file", super::opus_audio_part(samples).await?);
     if let Some(enabled) = tag_audio_events {
         form = form.text("tag_audio_events", enabled.to_string());
@@ -118,19 +222,10 @@ async fn transcribe_at(
             hint
         ));
     }
-    let response: Response = response
+    response
         .json()
         .await
-        .map_err(|_| anyhow!("Superwhisper returned an invalid transcription response."))?;
-    let mut transcript = super::ProviderTranscript::plain(response.text);
-    for word in response
-        .words
-        .into_iter()
-        .filter(|word| word.word_type == "audio_event" && !word.text.is_empty())
-    {
-        transcript.protect(word.text);
-    }
-    Ok(transcript)
+        .map_err(|_| anyhow!("Superwhisper returned an invalid transcription response."))
 }
 
 #[cfg(test)]
@@ -300,6 +395,56 @@ mod tests {
         let body = String::from_utf8_lossy(&requests[0].body);
         assert!(!body.contains("language_code"));
         assert!(!body.contains("keyterms[]"));
+    }
+
+    #[test]
+    fn chunks_cover_the_recording_within_the_limit_and_cut_in_quiet_frames() {
+        assert_eq!(chunk_ranges(&[0.5; 10], 10), vec![0..10]);
+        assert_eq!(chunk_ranges(&[], 10), vec![0..0]);
+        let max = 28 * CUT_FRAME_SAMPLES * 4;
+        let mut samples = vec![0.5; max * 2 + 1234];
+        let search_start = samples.len() / 3 - max / CUT_SEARCH_FRACTION;
+        let quiet = search_start + 2 * CUT_FRAME_SAMPLES..search_start + 3 * CUT_FRAME_SAMPLES;
+        samples[quiet.clone()].fill(0.0);
+        let ranges = chunk_ranges(&samples, max);
+        assert_eq!(ranges.len(), 3);
+        assert_eq!(ranges[0].start, 0);
+        assert_eq!(ranges[2].end, samples.len());
+        assert!(quiet.contains(&ranges[0].end));
+        for pair in ranges.windows(2) {
+            assert_eq!(pair[0].end, pair[1].start);
+        }
+        assert!(ranges.iter().all(|range| range.len() <= max));
+        // Too short for a loudness search: still split within the limit.
+        assert_eq!(chunk_ranges(&[0.5; 25], 10), vec![0..8, 8..16, 16..25]);
+    }
+
+    #[tokio::test]
+    async fn long_recordings_are_sent_in_chunks_and_joined_in_order() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "text": " part (laughter) ",
+                "words": [{"text": "(laughter)", "type": "audio_event"}]
+            })))
+            .expect(3)
+            .mount(&server)
+            .await;
+        let transcript = transcribe_chunked_at(
+            &server.uri(),
+            credentials(),
+            &[0.1; 2500],
+            None,
+            &[],
+            None,
+            1000,
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            transcript.finish(&AppSettings::default()),
+            "part (laughter) part (laughter) part (laughter)"
+        );
     }
 
     #[tokio::test]

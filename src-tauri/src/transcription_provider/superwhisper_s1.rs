@@ -1,5 +1,7 @@
+use super::superwhisper::{chunk_ranges, CHUNK_MAX_SAMPLES, PARALLEL_UPLOADS};
 use crate::settings::SuperwhisperCredentials;
 use anyhow::{anyhow, Result};
+use futures_util::{stream, StreamExt, TryStreamExt};
 use reqwest::multipart::{Form, Part};
 use serde::Deserialize;
 
@@ -118,15 +120,44 @@ pub async fn transcribe(
     language: Option<&str>,
     keyterms: &[String],
 ) -> Result<super::ProviderTranscript> {
-    let audio = super::opus_audio_part(samples).await?;
     // Request a fresh token for each recording; never persist temporary tokens.
     let (host, key) = bootstrap("https://api.superwhisper.com", credentials).await?;
-    run_at(host, key, audio, language, keyterms).await
+    transcribe_chunked_at(&host, &key, samples, language, keyterms, CHUNK_MAX_SAMPLES).await
+}
+
+/// Long recordings are split like Scribe uploads and share one inference key.
+async fn transcribe_chunked_at(
+    host: &reqwest::Url,
+    key: &InferenceKey,
+    samples: &[f32],
+    language: Option<&str>,
+    keyterms: &[String],
+    chunk_max: usize,
+) -> Result<super::ProviderTranscript> {
+    let mut parts: Vec<super::ProviderTranscript> = stream::iter(chunk_ranges(samples, chunk_max))
+        .map(|range| async move {
+            let audio = super::opus_audio_part(&samples[range]).await?;
+            run_at(host, key, audio, language, keyterms).await
+        })
+        .buffered(PARALLEL_UPLOADS)
+        .try_collect()
+        .await?;
+    if parts.len() == 1 {
+        return Ok(parts.remove(0));
+    }
+    Ok(super::ProviderTranscript::plain(
+        parts
+            .iter()
+            .map(|part| part.text.trim())
+            .filter(|text| !text.is_empty())
+            .collect::<Vec<_>>()
+            .join(" "),
+    ))
 }
 
 async fn run_at(
-    host: reqwest::Url,
-    key: InferenceKey,
+    host: &reqwest::Url,
+    key: &InferenceKey,
     audio: Part,
     language: Option<&str>,
     keyterms: &[String],
@@ -148,7 +179,7 @@ async fn run_at(
     let response: RunResponse = response_json(
         super::http_client()?
             .post(endpoint)
-            .bearer_auth(key.key)
+            .bearer_auth(&key.key)
             .multipart(form),
     )
     .await
@@ -206,8 +237,8 @@ mod tests {
             .await;
         let audio = super::super::opus_audio_part(&[0.0; 160]).await.unwrap();
         let transcript = run_at(
-            server.uri().parse().unwrap(),
-            key,
+            &server.uri().parse().unwrap(),
+            &key,
             audio,
             Some("en"),
             &[" Handy ".into()],
@@ -229,6 +260,33 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn long_recordings_are_sent_in_chunks_and_joined_in_order() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/generate"))
+            .and(header("Authorization", "Bearer test-token"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(serde_json::json!({"text": " part "})),
+            )
+            .expect(3)
+            .mount(&server)
+            .await;
+        let transcript = transcribe_chunked_at(
+            &server.uri().parse().unwrap(),
+            &InferenceKey {
+                key: "test-token".into(),
+            },
+            &[0.1; 2500],
+            None,
+            &[],
+            1000,
+        )
+        .await
+        .unwrap();
+        assert_eq!(transcript.text, "part part part");
+    }
+
+    #[tokio::test]
     async fn omits_private_error_response_bodies() {
         let server = MockServer::start().await;
         Mock::given(method("POST"))
@@ -238,8 +296,8 @@ mod tests {
             .mount(&server)
             .await;
         let error = run_at(
-            server.uri().parse().unwrap(),
-            InferenceKey {
+            &server.uri().parse().unwrap(),
+            &InferenceKey {
                 key: "secret-token".into(),
             },
             Part::bytes(Vec::new()),

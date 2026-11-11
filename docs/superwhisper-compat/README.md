@@ -68,6 +68,8 @@ The July replay verified `POST https://api.superwhisper.com/elevenlabs/v1/transc
 
 All cloud transcription uploads use mono Ogg Opus at a target bitrate of 32 kbps. The bundled encoder runs off the async executor and preserves the input duration through Opus pre-skip and end trimming. History audio remains WAV. Scribe, S1-Voice, OpenRouter, and Codex ASR share the upload encoder.
 
+Superwhisper's Scribe endpoint rejects audio over 15 minutes with HTTP 413, and S1-Voice is assumed to share that limit. Both models therefore split longer dictations into evenly sized parts of at most 14 minutes, moving each cut up to 30 seconds earlier to the quietest 100 ms, upload up to three parts at a time, and join the texts in order. S1-Voice parts share the one inference key requested for the recording.
+
 Keep license activation, sync, background polling, and account management out of scope.
 
 ### Integration points
