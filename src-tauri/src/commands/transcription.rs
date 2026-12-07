@@ -1,3 +1,5 @@
+use crate::language_detection::LanguageStatus;
+use crate::managers::model::ModelManager;
 use crate::managers::transcription::TranscriptionManager;
 use crate::settings::{get_settings, write_settings, ModelUnloadTimeout, TranscriptionProvider};
 use serde::Serialize;
@@ -19,10 +21,37 @@ pub fn set_model_unload_timeout(app: AppHandle, timeout: ModelUnloadTimeout) {
     write_settings(&app, settings);
 }
 
+/// The language transcription on `model_id` will use, for the picker.
+#[tauri::command]
+#[specta::specta]
+pub fn get_language_status(
+    app: AppHandle,
+    model_manager: State<Arc<ModelManager>>,
+    model_id: String,
+) -> LanguageStatus {
+    let settings = get_settings(&app);
+    let model = model_manager.get_model_info(&model_id);
+    // The cloud provider card passes its provider rather than a model: cloud
+    // providers detect the language themselves and take any code.
+    if model.is_none() && crate::transcription_provider::is_cloud_provider(&settings) {
+        return match settings.selected_language.as_str() {
+            "" | "auto" => LanguageStatus::Auto,
+            language => LanguageStatus::Selected {
+                language: language.to_string(),
+            },
+        };
+    }
+    crate::language_detection::status_for(
+        &settings,
+        model.as_ref(),
+        model_manager.language_detector_path().is_some(),
+    )
+}
+
 #[tauri::command]
 #[specta::specta]
 pub fn get_model_load_status(
-    transcription_manager: State<TranscriptionManager>,
+    transcription_manager: State<Arc<TranscriptionManager>>,
 ) -> Result<ModelLoadStatus, String> {
     Ok(ModelLoadStatus {
         is_loaded: transcription_manager.is_model_loaded(),
@@ -33,11 +62,11 @@ pub fn get_model_load_status(
 #[tauri::command]
 #[specta::specta]
 pub fn unload_model_manually(
-    transcription_manager: State<TranscriptionManager>,
+    transcription_manager: State<Arc<TranscriptionManager>>,
 ) -> Result<(), String> {
-    transcription_manager
-        .unload_model()
-        .map_err(|e| format!("Failed to unload model: {}", e))
+    transcription_manager.ensure_model_unlocked()?;
+    transcription_manager.request_unload();
+    Ok(())
 }
 
 #[tauri::command]
@@ -71,7 +100,7 @@ pub fn set_transcription_provider(
     match provider {
         TranscriptionProvider::Local => {
             if !settings.selected_model.is_empty() {
-                manager.initiate_model_load();
+                manager.initiate_model_load(false);
             }
         }
         TranscriptionProvider::CodexAsr
@@ -144,7 +173,7 @@ pub fn change_transcription_api_key(
     }
     write_settings(&app, settings);
     if reset_provider {
-        crate::transcription_provider::prepare_local_model(&app, &get_settings(&app));
+        crate::transcription_provider::prepare_local_model(&app, &get_settings(&app), false);
         let _ = app.emit(
             "transcription-provider-changed",
             TranscriptionProvider::Local,
@@ -168,7 +197,7 @@ pub fn change_superwhisper_credentials(
     let provider = settings.selected_transcription_provider;
     write_settings(&app, settings);
     if previous_provider != provider {
-        crate::transcription_provider::prepare_local_model(&app, &get_settings(&app));
+        crate::transcription_provider::prepare_local_model(&app, &get_settings(&app), false);
         let _ = app.emit("transcription-provider-changed", provider);
     }
     crate::tray::update_tray_menu(&app);

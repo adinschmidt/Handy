@@ -21,6 +21,7 @@ This checkout is the `adinschmidt/Handy` fork of `cjpais/Handy`:
 - Continuation branch: `work/superwhisper-continuation`
 - Fork base before the upstream update: `074acc2abc84004bdf6233d209a8567b3e4404d3`
 - Upstream snapshot fetched September 6, 2026: `bc7face`, on `upstream/main`.
+- Upstream v0.10.3 merged December 7, 2026: `bd77b22e`.
 
 The fork already implements Codex ASR and direct ElevenLabs Scribe. Preserve these providers when adding Superwhisper. Upstream changed tray updates, shortcut activation, and language-aware transcript cleanup after the original investigation; the July implementation plan's source snapshot predates these changes.
 
@@ -75,7 +76,7 @@ Keep license activation, sync, background polling, and account management out of
 ### Integration points
 
 - `src-tauri/src/settings.rs`: provider enum, defaults, secret settings, migrations.
-- `src-tauri/src/transcription_provider/mod.rs`: dispatch, shared HTTP client, cancellation-compatible requests, transcript cleanup.
+- `src-tauri/src/transcription_provider/mod.rs`: dispatch, shared HTTP client, cancellation-compatible requests, transcript cleanup. Dictation calls `transcribe_recording`; History retries and file transcriptions call `transcribe_cloud_clip` from `src-tauri/src/managers/transcription_jobs.rs`.
 - `src-tauri/src/transcription_provider/elevenlabs.rs`: multipart Ogg Opus transport and audio-event preservation.
 - `src-tauri/src/commands/transcription.rs`: provider configuration commands.
 - `src/components/settings/models/`, `src/stores/settingsStore.ts`, and `src/hooks/useSettings.ts`: cloud-provider settings. Each provider renders its fields inside the shared `CloudProviderCard`.

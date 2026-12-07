@@ -5,20 +5,22 @@ use clap::Parser;
 use handy_app_lib::CliArgs;
 
 fn main() {
-    let cli_args = CliArgs::parse();
-
+    // Let users pick GTK's display backend even inside the AppImage, whose
+    // launch hook forces GDK_BACKEND=x11 over the user's own value (#1729,
+    // #2034; hook workaround for tauri-apps/tauri#8541). Runs first so GTK
+    // never sees the forced value.
     #[cfg(target_os = "linux")]
     {
         clear_inherited_appimage_env();
         let gdk_wayland = select_gdk_backend();
 
-        // DMABUF renderer causes crashes on various GPU/display server configurations
-        // See: https://github.com/tauri-apps/tauri/issues/9394
-        // On Wayland it stays on: without it the transparent overlay only
-        // repaints its damaged regions (seen on KDE), so the card vanishes
-        // around the waveform. An explicit value always wins.
-        if !gdk_wayland && std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
-            std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+        // On Wayland the DMA-BUF renderer stays on: without it the transparent
+        // overlay only repaints its damaged regions (seen on KDE), so the card
+        // vanishes around the waveform. X11 keeps the crash workaround for
+        // tauri-apps/tauri#9394, chosen by WebKitGTK version. An explicit
+        // value always wins.
+        if !gdk_wayland {
+            handy_app_lib::webkit_renderer::apply();
         }
     }
 
@@ -33,6 +35,17 @@ fn main() {
         }
     }
 
+    #[cfg(target_os = "linux")]
+    handy_app_lib::disable_gamescope_wsi_layer();
+
+    // Transcription worker: runs transcribe.cpp in isolation and never touches
+    // Tauri, the CLI, or single-instance handling. Checked after the env setup
+    // above so the worker inherits it (e.g. the Vulkan layer opt-out).
+    if handy_app_lib::engine_supervisor::is_worker_invocation() {
+        std::process::exit(handy_app_lib::engine_supervisor::run_worker());
+    }
+
+    let cli_args = CliArgs::parse();
     handy_app_lib::run(cli_args)
 }
 
@@ -60,8 +73,8 @@ fn clear_inherited_appimage_env() {
 /// Returns whether GTK will use Wayland.
 #[cfg(target_os = "linux")]
 fn select_gdk_backend() -> bool {
-    if let Some(backend) = std::env::var_os("HANDY_GDK_BACKEND") {
-        std::env::set_var("GDK_BACKEND", backend);
+    if std::env::var("HANDY_GDK_BACKEND").is_ok_and(|backend| !backend.trim().is_empty()) {
+        handy_app_lib::apply_handy_gdk_backend();
     } else if std::env::var_os("APPIMAGE").is_some()
         && std::env::var_os("WAYLAND_DISPLAY").is_some()
         && std::env::var("GDK_BACKEND").as_deref() == Ok("x11")

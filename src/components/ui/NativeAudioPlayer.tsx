@@ -8,7 +8,7 @@ import React, {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { toast } from "sonner";
+import { notify } from "@/stores/noticeStore";
 import { Pause, Play } from "lucide-react";
 import { commands, type HistoryAudioPlaybackState } from "@/bindings";
 
@@ -119,11 +119,11 @@ export const NativeAudioPlayer: React.FC<NativeAudioPlayerProps> = ({
         await refreshPlayback();
       } else {
         console.error("History audio playback failed:", result.error);
-        toast.error(t("settings.history.audioPlaybackError"));
+        notify({ title: t("settings.history.audioPlaybackError") });
       }
     } catch (error) {
       console.error("History audio playback failed:", error);
-      toast.error(t("settings.history.audioPlaybackError"));
+      notify({ title: t("settings.history.audioPlaybackError") });
     } finally {
       setIsLoading(false);
     }
@@ -148,11 +148,11 @@ export const NativeAudioPlayer: React.FC<NativeAudioPlayerProps> = ({
         await refreshPlayback();
       } else {
         console.error("History audio seek failed:", result.error);
-        toast.error(t("settings.history.audioPlaybackError"));
+        notify({ title: t("settings.history.audioPlaybackError") });
       }
     } catch (error) {
       console.error("History audio seek failed:", error);
-      toast.error(t("settings.history.audioPlaybackError"));
+      notify({ title: t("settings.history.audioPlaybackError") });
     } finally {
       setDragPosition(null);
     }

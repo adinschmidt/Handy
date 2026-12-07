@@ -3,6 +3,7 @@ import { useSettingsStore } from "../stores/settingsStore";
 import type {
   AppSettings as Settings,
   AudioDevice,
+  PostProcessApiFormat,
   TranscriptionProvider,
 } from "@/bindings";
 
@@ -57,6 +58,10 @@ interface UseSettingsReturn {
     providerId: string,
     baseUrl: string,
   ) => Promise<void>;
+  updatePostProcessApiFormat: (
+    providerId: string,
+    apiFormat: PostProcessApiFormat,
+  ) => Promise<void>;
   updatePostProcessApiKey: (
     providerId: string,
     apiKey: string,
@@ -99,6 +104,7 @@ export const useSettings = (): UseSettingsReturn => {
     importSuperwhisperCredentials: store.importSuperwhisperCredentials,
     setPostProcessProvider: store.setPostProcessProvider,
     updatePostProcessBaseUrl: store.updatePostProcessBaseUrl,
+    updatePostProcessApiFormat: store.updatePostProcessApiFormat,
     updatePostProcessApiKey: store.updatePostProcessApiKey,
     updatePostProcessModel: store.updatePostProcessModel,
     fetchPostProcessModels: store.fetchPostProcessModels,

@@ -1,21 +1,16 @@
 // Re-export all audio components
+mod decode;
 mod device;
 #[cfg(target_os = "linux")]
 pub mod pulse;
-mod recorder;
-mod resampler;
-mod split;
+mod sink;
 mod utils;
 mod visualizer;
 
-pub use device::{
-    list_input_devices, list_output_devices, InputDevice, InputDeviceInfo, OutputDevice,
-    OutputDeviceInfo,
+pub use decode::decode_audio_file;
+pub use device::{list_output_devices, output_device_name, OutputDevice, OutputDeviceInfo};
+pub use sink::{
+    AudioFrameCallback, CaptureSink, CaptureVad, CapturedAudio, LevelCallback, VadPolicy,
 };
-pub use recorder::{
-    is_microphone_access_denied, is_no_input_device_error, AudioRecorder, VadPolicy,
-};
-pub use resampler::FrameResampler;
-pub use split::split_at_pauses;
 pub use utils::{encode_wav_bytes, read_wav_samples, save_wav_file, verify_wav_file};
 pub use visualizer::AudioVisualiser;

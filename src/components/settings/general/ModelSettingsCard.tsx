@@ -5,10 +5,6 @@ import { LanguageSelector } from "../LanguageSelector";
 import { TranslateToEnglish } from "../TranslateToEnglish";
 import { useModelStore } from "../../../stores/modelStore";
 import type { ModelInfo } from "@/bindings";
-import {
-  CHINESE_LANGUAGE_CODE,
-  getUniqueCapabilityLanguages,
-} from "@/lib/constants/languages";
 import { useSettings } from "@/hooks/useSettings";
 
 export const ModelSettingsCard: React.FC = () => {
@@ -28,23 +24,20 @@ export const ModelSettingsCard: React.FC = () => {
             : "settings.models.cloud.elevenlabs.name";
     return (
       <SettingsGroup title={t(titleKey)}>
-        <LanguageSelector descriptionMode="tooltip" grouped={true} />
+        {/* A provider id names no model, so the backend answers for the provider. */}
+        <LanguageSelector
+          descriptionMode="tooltip"
+          grouped={true}
+          modelId={activeProvider}
+        />
       </SettingsGroup>
     );
   }
 
   const currentModelInfo = models.find((m: ModelInfo) => m.id === currentModel);
 
-  const supportsLanguageSelection =
-    currentModelInfo?.supports_language_selection ?? false;
-  const capabilityLanguages = getUniqueCapabilityLanguages(
-    currentModelInfo?.supported_languages ?? [],
-  );
-  const supportsChineseOnlyScriptSelection =
-    capabilityLanguages.length === 1 &&
-    capabilityLanguages[0] === CHINESE_LANGUAGE_CODE;
   const showLanguageSelector =
-    supportsLanguageSelection || supportsChineseOnlyScriptSelection;
+    currentModelInfo?.supports_language_selection ?? false;
   const supportsTranslation = currentModelInfo?.supports_translation ?? false;
   const hasAnySettings = showLanguageSelector || supportsTranslation;
 
@@ -63,10 +56,8 @@ export const ModelSettingsCard: React.FC = () => {
         <LanguageSelector
           descriptionMode="tooltip"
           grouped={true}
+          modelId={currentModelInfo.id}
           supportedLanguages={currentModelInfo.supported_languages}
-          supportsLanguageDetection={
-            currentModelInfo.supports_language_detection
-          }
         />
       )}
       {supportsTranslation && (

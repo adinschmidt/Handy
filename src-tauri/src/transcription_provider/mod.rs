@@ -5,19 +5,16 @@ mod superwhisper;
 mod superwhisper_s1;
 
 use crate::audio_toolkit::OutputLanguageEvidence;
+use crate::language_detection::{LanguageDecision, LanguageSource};
 use crate::managers::model::ModelManager;
-use crate::managers::transcription::{post_process_transcription_text, TranscriptionManager};
+use crate::managers::transcription::{
+    post_process_transcription_text, Transcription, TranscriptionManager,
+};
 use crate::settings::{AppSettings, TranscriptionProvider};
 use anyhow::{anyhow, Context, Result};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 use tauri::{AppHandle, Manager};
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TranscriptionMode {
-    PreferActiveStream,
-    BatchOnly,
-}
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// Deliberately generous: a multi-minute dictation uploaded over a slow link
@@ -141,10 +138,28 @@ pub fn supports_streaming(app: &AppHandle, settings: &AppSettings) -> bool {
         .unwrap_or(false)
 }
 
-pub fn prepare_local_model(app: &AppHandle, settings: &AppSettings) {
-    if settings.selected_transcription_provider == TranscriptionProvider::Local {
-        app.state::<Arc<TranscriptionManager>>()
-            .initiate_model_load();
+/// Starts loading the selected local model when Local is the active provider,
+/// and returns whether a load started. Only a dictation sets `raise_notice`.
+pub fn prepare_local_model(app: &AppHandle, settings: &AppSettings, raise_notice: bool) -> bool {
+    settings.selected_transcription_provider == TranscriptionProvider::Local
+        && !settings.selected_model.is_empty()
+        && app
+            .state::<Arc<TranscriptionManager>>()
+            .initiate_model_load(raise_notice)
+}
+
+/// The language a cloud transcription ran in: the one picked in settings, or
+/// the provider's own detection under Auto.
+fn cloud_language(settings: &AppSettings) -> LanguageDecision {
+    match settings.selected_language.as_str() {
+        "" | "auto" => LanguageDecision {
+            language: None,
+            source: LanguageSource::Model,
+        },
+        language => LanguageDecision {
+            language: Some(language.to_string()),
+            source: LanguageSource::Selected,
+        },
     }
 }
 
@@ -216,46 +231,44 @@ async fn transcribe_cloud(
     }
 }
 
-pub async fn transcribe_current_target(
+/// Transcribes a finished dictation with the active target: the local model's
+/// live result or a batch run, or an upload to the selected cloud provider.
+pub async fn transcribe_recording(
     app: &AppHandle,
     settings: AppSettings,
     samples: Vec<f32>,
-    mode: TranscriptionMode,
-) -> Result<String> {
+) -> Result<Transcription> {
     // The provider is resolved here, when the audio is complete, rather than
     // when recording started. Switching providers mid-dictation is therefore
     // honoured by the transcription that follows, at the cost of a plan
     // (VAD policy, overlay style) that was chosen for the previous provider.
-    match settings.selected_transcription_provider {
-        TranscriptionProvider::Local => {
-            let manager = Arc::clone(&app.state::<Arc<TranscriptionManager>>());
-            if mode == TranscriptionMode::BatchOnly {
-                manager.initiate_model_load();
-            }
-            tauri::async_runtime::spawn_blocking(move || {
-                if mode == TranscriptionMode::PreferActiveStream {
-                    match manager.finalize_stream() {
-                        Ok(Some(text)) if !text.trim().is_empty() => Ok(text),
-                        Ok(_) => manager.transcribe(samples),
-                        Err(err) => Err(err),
-                    }
-                } else {
-                    manager.transcribe(samples)
-                }
-            })
+    let manager = Arc::clone(&app.state::<Arc<TranscriptionManager>>());
+    if !is_cloud_provider(&settings) {
+        return tauri::async_runtime::spawn_blocking(move || manager.transcribe_recording(samples))
             .await
-            .map_err(|err| anyhow!("Transcription task panicked: {}", err))?
-        }
-        provider => {
-            // Cloud targets never consume a live stream, but one may still be
-            // running: the dictation can have started while Local was selected
-            // with a streaming model. Tear it down so its worker doesn't leak
-            // and block the next `start_stream`.
-            app.state::<Arc<TranscriptionManager>>().cancel_stream();
-            let transcript = transcribe_cloud(provider, &settings, &samples).await?;
-            Ok(transcript.finish(&settings))
-        }
+            .map_err(|err| anyhow!("Transcription task panicked: {}", err))?;
     }
+
+    // Cloud targets never consume a live decode, but one may still be running:
+    // the dictation can have started while Local was selected with a streaming
+    // model. Tear it down so its worker doesn't leak and block the next
+    // `start_stream`.
+    manager.cancel_stream();
+    transcribe_cloud_clip(&settings, &samples).await
+}
+
+/// Transcribes a whole clip with the selected cloud provider: a dictation, a
+/// History entry transcribed again, or a file.
+pub async fn transcribe_cloud_clip(
+    settings: &AppSettings,
+    samples: &[f32],
+) -> Result<Transcription> {
+    let transcript =
+        transcribe_cloud(settings.selected_transcription_provider, settings, samples).await?;
+    Ok(Transcription {
+        text: transcript.finish(settings),
+        language: Some(cloud_language(settings)),
+    })
 }
 
 #[cfg(test)]

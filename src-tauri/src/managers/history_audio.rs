@@ -1,6 +1,6 @@
 use crate::audio_feedback::{open_output_stream, OutputStream};
 use log::warn;
-use rodio::{Decoder, Sink, Source};
+use rodio::{Decoder, Player, Source};
 use serde::Serialize;
 use specta::Type;
 use std::fs::File;
@@ -49,7 +49,7 @@ struct PlaybackSession {
     path: PathBuf,
     duration: Duration,
     _stream: OutputStream,
-    sink: Sink,
+    sink: Player,
 }
 
 pub struct HistoryAudioManager {
@@ -281,7 +281,7 @@ fn start_session(
         .ok_or_else(|| "History audio duration is unavailable".to_string())?;
     let stream = open_output_stream(output_device)
         .map_err(|error| format!("Failed to open audio output: {error}"))?;
-    let sink = Sink::connect_new(stream.mixer());
+    let sink = Player::connect_new(stream.mixer());
     sink.append(decoder);
 
     Ok(PlaybackSession {

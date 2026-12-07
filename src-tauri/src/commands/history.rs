@@ -1,8 +1,9 @@
-use crate::actions::process_transcription_output;
-use crate::managers::history::{HistoryManager, PaginatedHistory};
-use crate::managers::history_audio::{HistoryAudioManager, HistoryAudioPlaybackState};
-use crate::transcription_provider::{self, TranscriptionMode};
-use std::path::{Component, Path};
+use crate::managers::{
+    history::{HistoryEntry, HistoryManager, PaginatedHistory},
+    history_audio::{HistoryAudioManager, HistoryAudioPlaybackState},
+    transcription_jobs::TranscriptionJobManager,
+};
+use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use tauri::{AppHandle, State};
 
@@ -121,8 +122,10 @@ pub async fn delete_history_entry(
     audio_manager: State<'_, Arc<HistoryAudioManager>>,
     _app: AppHandle,
     history_manager: State<'_, Arc<HistoryManager>>,
+    jobs: State<'_, Arc<TranscriptionJobManager>>,
     id: i64,
 ) -> Result<(), String> {
+    jobs.cancel(id);
     if let Some(entry) = history_manager
         .get_entry_by_id(id)
         .await
@@ -136,51 +139,35 @@ pub async fn delete_history_entry(
         .map_err(|e| e.to_string())
 }
 
+/// Queues the entry to be transcribed again with the current model or cloud
+/// provider. Its progress and outcome arrive as `TranscriptionJob` events.
 #[tauri::command]
 #[specta::specta]
-pub async fn retry_history_entry_transcription(
-    app: AppHandle,
-    history_manager: State<'_, Arc<HistoryManager>>,
-    id: i64,
-) -> Result<(), String> {
-    let entry = history_manager
-        .get_entry_by_id(id)
+pub fn retry_history_entry_transcription(jobs: State<'_, Arc<TranscriptionJobManager>>, id: i64) {
+    jobs.retry(id);
+}
+
+/// Stops the entry's background transcription: a queued one is dropped, a
+/// running one stops after the chunk it is on. The entry keeps the text it
+/// had before.
+#[tauri::command]
+#[specta::specta]
+pub fn cancel_history_entry_transcription(jobs: State<'_, Arc<TranscriptionJobManager>>, id: i64) {
+    jobs.cancel(id);
+}
+
+/// Adds an audio or video file to History and queues its transcription.
+/// Fails without adding anything if the file has no audio Handy can read.
+#[tauri::command]
+#[specta::specta]
+pub async fn transcribe_file(
+    jobs: State<'_, Arc<TranscriptionJobManager>>,
+    path: String,
+) -> Result<HistoryEntry, String> {
+    let jobs = Arc::clone(&jobs);
+    tauri::async_runtime::spawn_blocking(move || jobs.transcribe_file(PathBuf::from(path)))
         .await
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| format!("History entry {} not found", id))?;
-
-    let audio_path = history_manager.get_audio_file_path(&entry.file_name);
-    let samples = crate::audio_toolkit::read_wav_samples(&audio_path)
-        .map_err(|e| format!("Failed to load audio: {}", e))?;
-
-    if samples.is_empty() {
-        return Err("Recording has no audio samples".to_string());
-    }
-
-    let settings = crate::settings::get_settings(&app);
-    let transcription = transcription_provider::transcribe_current_target(
-        &app,
-        settings,
-        samples,
-        TranscriptionMode::BatchOnly,
-    )
-    .await
-    .map_err(|e| e.to_string())?;
-
-    if transcription.is_empty() {
-        return Err("Recording contains no speech".to_string());
-    }
-
-    let processed =
-        process_transcription_output(&app, &transcription, entry.post_process_requested).await;
-    history_manager
-        .update_transcription(
-            id,
-            transcription,
-            processed.post_processed_text,
-            processed.post_process_prompt,
-        )
-        .map(|_| ())
+        .map_err(|e| format!("Failed to read the file: {}", e))?
         .map_err(|e| e.to_string())
 }
 

@@ -1,7 +1,7 @@
 [
-  "modelSelector.capabilities.punctuate",
-  "modelSelector.capabilities.punctuation",
   "modelSelector.providerError",
+  "modelTable.tags.punctuation",
+  "modelTable.tags.punctuationTitle",
   "settings.history.audioPause",
   "settings.history.audioPlay",
   "settings.history.audioPlaybackError",
@@ -62,7 +62,6 @@
   "settings.models.cloud.superwhisper.storageWarning",
   "settings.models.cloud.title",
   "settings.models.cloud.use",
-  "settings.models.filters.punctuation",
   "settings.models.local.title",
   "settings.postProcessing.api.superwhisper.connected",
   "settings.postProcessing.api.superwhisper.gemini",

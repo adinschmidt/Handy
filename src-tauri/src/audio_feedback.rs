@@ -5,9 +5,10 @@ use crate::settings::SoundTheme;
 use crate::settings::{self, AppSettings};
 use log::{debug, error, warn};
 use rodio::mixer::Mixer;
-use rodio::{OutputStreamBuilder, Source};
+use rodio::{DeviceSinkBuilder, MixerDeviceSink, Source};
 use std::fs::File;
 use std::io::BufReader;
+use std::num::NonZero;
 use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -23,7 +24,7 @@ const FEEDBACK_POLL_INTERVAL: Duration = Duration::from_millis(5);
 
 /// An open output that sounds are mixed into.
 pub(crate) enum OutputStream {
-    Rodio(rodio::OutputStream),
+    Rodio(MixerDeviceSink),
     /// A rodio mixer drained into a sound server playback stream.
     #[cfg(target_os = "linux")]
     Pulse {
@@ -141,11 +142,11 @@ fn play_audio_file(
     // the start sound holds up recording, so bound the wait by its length.
     let limit = source.total_duration().unwrap_or(FEEDBACK_UNKNOWN_LENGTH) + FEEDBACK_SLACK;
 
-    let sink = rodio::Sink::connect_new(mixer);
-    sink.set_volume(volume);
-    sink.append(source);
+    let player = rodio::Player::connect_new(mixer);
+    player.set_volume(volume);
+    player.append(source);
     let started = Instant::now();
-    while !sink.empty() {
+    while !player.empty() {
         if started.elapsed() > limit {
             warn!("Feedback sound did not finish within {limit:?}; closing the output");
             break;
@@ -173,17 +174,22 @@ pub(crate) fn open_output_stream(
         None => None,
     };
 
-    let stream_builder = match device {
-        Some(OutputDevice::Cpal(device)) => OutputStreamBuilder::from_device(device)?,
+    let sink_builder = match device {
+        Some(OutputDevice::Cpal(device)) => DeviceSinkBuilder::from_device(device)?,
         #[cfg(target_os = "linux")]
         Some(OutputDevice::Pulse(sink)) => return open_pulse_output(&sink),
         None => {
             debug!("Using default device");
-            OutputStreamBuilder::from_default_device()?
+            DeviceSinkBuilder::from_default_device()?
         }
     };
 
-    Ok(OutputStream::Rodio(stream_builder.open_stream()?))
+    // rodio defaults to a fixed 2048-frame buffer, which some Bluetooth
+    // outputs reject (#2524).
+    let device_sink = sink_builder
+        .with_buffer_size(rodio::cpal::BufferSize::Default)
+        .open_stream()?;
+    Ok(OutputStream::Rodio(device_sink))
 }
 
 /// Mixes sounds the way rodio's own output does, but drains the mixer into a
@@ -191,8 +197,11 @@ pub(crate) fn open_output_stream(
 #[cfg(target_os = "linux")]
 fn open_pulse_output(sink: &PulseSink) -> Result<OutputStream, Box<dyn std::error::Error>> {
     let format = pulse::playback_format(&sink.name)?;
-    let (mixer, mut source) =
-        rodio::mixer::mixer(u16::try_from(format.channels)?, format.sample_rate);
+    let channels = NonZero::new(u16::try_from(format.channels)?)
+        .ok_or("sound server sink reports no channels")?;
+    let sample_rate =
+        NonZero::new(format.sample_rate).ok_or("sound server sink reports no sample rate")?;
+    let (mixer, mut source) = rodio::mixer::mixer(channels, sample_rate);
     let playback = pulse::open_playback(&format, move |out| {
         out.fill_with(|| source.next().unwrap_or(0.0));
     })?;
