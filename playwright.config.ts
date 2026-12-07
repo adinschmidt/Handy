@@ -10,6 +10,8 @@ export default defineConfig({
   use: {
     baseURL: "http://localhost:1420",
     trace: "on-first-retry",
+    // ubuntu-latest commonly restricts the unprivileged user namespaces the sandbox needs.
+    launchOptions: { chromiumSandbox: !process.env.CI },
   },
   projects: [
     {
