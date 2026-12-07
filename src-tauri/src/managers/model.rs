@@ -79,6 +79,7 @@ pub struct ModelInfo {
     pub is_custom: bool,            // Whether this is a user-provided custom model
     pub supports_streaming: bool, // Whether this model supports live streaming preview (transcribe-cpp)
     pub supports_language_detection: bool, // Whether the model can auto-detect language (gates the "Auto" option)
+    pub supports_punctuation: Option<bool>, // Whether transcripts come out punctuated; None = not measured
 }
 
 const CHINESE_LANGUAGE_CODE: &str = "zh";
@@ -176,6 +177,9 @@ pub struct ModelDescriptor {
     pub default_quant: Option<String>,
     pub speed_score: f32,
     pub accuracy_score: f32,
+    /// Whether transcripts come out punctuated, measured by running the model
+    /// rather than read from its metadata. `None` when not measured.
+    pub punctuation: Option<bool>,
     /// Editorial sort priority across the whole catalog (lower = higher). Drives
     /// list ordering; independent of `recommended`.
     pub recommended_rank: Option<u32>,
@@ -254,6 +258,7 @@ impl ModelDescriptor {
             is_custom: false,
             supports_streaming: self.caps.supports_streaming.unwrap_or(false),
             supports_language_detection: self.caps.supports_language_detect.unwrap_or(false),
+            supports_punctuation: self.punctuation,
         }
     }
 }
@@ -585,6 +590,7 @@ impl ModelManager {
                 is_custom: false,
                 supports_streaming: false,
                 supports_language_detection: true,
+                supports_punctuation: None,
             },
         );
 
@@ -618,6 +624,7 @@ impl ModelManager {
                 is_custom: false,
                 supports_streaming: false,
                 supports_language_detection: true,
+                supports_punctuation: None,
             },
         );
 
@@ -650,6 +657,7 @@ impl ModelManager {
                 is_custom: false,
                 supports_streaming: false,
                 supports_language_detection: true,
+                supports_punctuation: None,
             },
         );
 
@@ -682,6 +690,7 @@ impl ModelManager {
                 is_custom: false,
                 supports_streaming: false,
                 supports_language_detection: true,
+                supports_punctuation: None,
             },
         );
 
@@ -715,6 +724,7 @@ impl ModelManager {
                 is_custom: false,
                 supports_streaming: false,
                 supports_language_detection: true,
+                supports_punctuation: None,
             },
         );
 
@@ -748,6 +758,7 @@ impl ModelManager {
                 is_custom: false,
                 supports_streaming: false,
                 supports_language_detection: true,
+                supports_punctuation: None,
             },
         );
 
@@ -790,6 +801,7 @@ impl ModelManager {
                 is_custom: false,
                 supports_streaming: false,
                 supports_language_detection: true,
+                supports_punctuation: None,
             },
         );
 
@@ -822,6 +834,7 @@ impl ModelManager {
                 is_custom: false,
                 supports_streaming: false,
                 supports_language_detection: true,
+                supports_punctuation: None,
             },
         );
 
@@ -855,6 +868,7 @@ impl ModelManager {
                 is_custom: false,
                 supports_streaming: false,
                 supports_language_detection: true,
+                supports_punctuation: None,
             },
         );
 
@@ -888,6 +902,7 @@ impl ModelManager {
                 is_custom: false,
                 supports_streaming: false,
                 supports_language_detection: true,
+                supports_punctuation: None,
             },
         );
 
@@ -921,6 +936,7 @@ impl ModelManager {
                 is_custom: false,
                 supports_streaming: false,
                 supports_language_detection: true,
+                supports_punctuation: None,
             },
         );
 
@@ -960,6 +976,7 @@ impl ModelManager {
                 is_custom: false,
                 supports_streaming: false,
                 supports_language_detection: true,
+                supports_punctuation: None,
             },
         );
 
@@ -995,6 +1012,7 @@ impl ModelManager {
                 is_custom: false,
                 supports_streaming: false,
                 supports_language_detection: true,
+                supports_punctuation: None,
             },
         );
 
@@ -1035,6 +1053,7 @@ impl ModelManager {
                 supports_streaming: false,
                 // Canary (NeMo) requires an explicit source language — no auto-detect.
                 supports_language_detection: false,
+                supports_punctuation: None,
             },
         );
 
@@ -1078,6 +1097,7 @@ impl ModelManager {
                 supports_streaming: false,
                 // Canary (NeMo) requires an explicit source language — no auto-detect.
                 supports_language_detection: false,
+                supports_punctuation: None,
             },
         );
 
@@ -1117,6 +1137,7 @@ impl ModelManager {
                 is_custom: false,
                 supports_streaming: false,
                 supports_language_detection: true,
+                supports_punctuation: None,
             },
         );
 
@@ -1727,6 +1748,7 @@ impl ModelManager {
                     is_custom: true,
                     supports_streaming: caps.supports_streaming,
                     supports_language_detection: caps.supports_language_detection,
+                    supports_punctuation: None,
                 },
             );
         }
@@ -1871,6 +1893,7 @@ impl ModelManager {
                         is_custom: false,
                         supports_streaming: caps.supports_streaming,
                         supports_language_detection: caps.supports_language_detection,
+                        supports_punctuation: None,
                     },
                 );
             }
@@ -2824,6 +2847,7 @@ mod tests {
                 // Legacy entry: preserve the historical "Auto offered" behavior.
                 // (Catalog GGUFs and on-disk probes derive this from metadata.)
                 supports_language_detection: true,
+                supports_punctuation: None,
             },
         );
 
@@ -2921,6 +2945,7 @@ mod tests {
             default_quant: Some("Q8_0".to_string()),
             speed_score: 0.5,
             accuracy_score: 0.5,
+            punctuation: None,
             recommended_rank: None,
             recommended: true,
         };

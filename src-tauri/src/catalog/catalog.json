@@ -22,7 +22,8 @@
         "streaming": true,
         "translate": false,
         "lang_detect": false,
-        "timestamps": "token"
+        "timestamps": "token",
+        "punctuation": true
       },
       "speed_score": 79,
       "accuracy_score": 83,
@@ -55,7 +56,8 @@
         "streaming": true,
         "translate": false,
         "lang_detect": true,
-        "timestamps": "token"
+        "timestamps": "token",
+        "punctuation": true
       },
       "speed_score": 84,
       "accuracy_score": 69,
@@ -88,7 +90,8 @@
         "streaming": false,
         "translate": true,
         "lang_detect": false,
-        "timestamps": "none"
+        "timestamps": "none",
+        "punctuation": true
       },
       "speed_score": 98,
       "accuracy_score": 77,
@@ -121,7 +124,8 @@
         "streaming": false,
         "translate": false,
         "lang_detect": false,
-        "timestamps": "none"
+        "timestamps": "none",
+        "punctuation": true
       },
       "speed_score": 63,
       "accuracy_score": 81,
@@ -154,7 +158,8 @@
         "streaming": false,
         "translate": true,
         "lang_detect": true,
-        "timestamps": "segment"
+        "timestamps": "segment",
+        "punctuation": true
       },
       "speed_score": 42,
       "accuracy_score": 78,
@@ -187,7 +192,8 @@
         "streaming": true,
         "translate": false,
         "lang_detect": true,
-        "timestamps": "none"
+        "timestamps": "none",
+        "punctuation": true
       },
       "speed_score": 11,
       "accuracy_score": 76,
@@ -220,7 +226,8 @@
         "streaming": false,
         "translate": false,
         "lang_detect": true,
-        "timestamps": "token"
+        "timestamps": "token",
+        "punctuation": true
       },
       "speed_score": 79,
       "accuracy_score": 80,
@@ -253,7 +260,8 @@
         "streaming": false,
         "translate": false,
         "lang_detect": false,
-        "timestamps": "token"
+        "timestamps": "token",
+        "punctuation": true
       },
       "speed_score": 85,
       "accuracy_score": 82,
@@ -286,7 +294,8 @@
         "streaming": false,
         "translate": false,
         "lang_detect": true,
-        "timestamps": "none"
+        "timestamps": "none",
+        "punctuation": true
       },
       "speed_score": 63,
       "accuracy_score": 81,
@@ -319,7 +328,8 @@
         "streaming": false,
         "translate": false,
         "lang_detect": false,
-        "timestamps": "none"
+        "timestamps": "none",
+        "punctuation": false
       },
       "speed_score": 68,
       "accuracy_score": 80,
@@ -352,7 +362,8 @@
         "streaming": false,
         "translate": true,
         "lang_detect": false,
-        "timestamps": "none"
+        "timestamps": "none",
+        "punctuation": true
       },
       "speed_score": 83,
       "accuracy_score": 81,
@@ -385,7 +396,8 @@
         "streaming": false,
         "translate": true,
         "lang_detect": false,
-        "timestamps": "none"
+        "timestamps": "none",
+        "punctuation": true
       },
       "speed_score": 81,
       "accuracy_score": 81,
@@ -418,7 +430,8 @@
         "streaming": false,
         "translate": true,
         "lang_detect": false,
-        "timestamps": "none"
+        "timestamps": "none",
+        "punctuation": true
       },
       "speed_score": 67,
       "accuracy_score": 82,
@@ -451,7 +464,8 @@
         "streaming": false,
         "translate": false,
         "lang_detect": false,
-        "timestamps": "none"
+        "timestamps": "none",
+        "punctuation": true
       },
       "speed_score": 40,
       "accuracy_score": 84,
@@ -484,7 +498,8 @@
         "streaming": false,
         "translate": false,
         "lang_detect": false,
-        "timestamps": "none"
+        "timestamps": "none",
+        "punctuation": true
       },
       "speed_score": 63,
       "accuracy_score": 81,
@@ -517,7 +532,8 @@
         "streaming": false,
         "translate": false,
         "lang_detect": false,
-        "timestamps": "none"
+        "timestamps": "none",
+        "punctuation": true
       },
       "speed_score": 73,
       "accuracy_score": 78,
@@ -550,7 +566,8 @@
         "streaming": false,
         "translate": false,
         "lang_detect": false,
-        "timestamps": "token"
+        "timestamps": "token",
+        "punctuation": false
       },
       "speed_score": 98,
       "accuracy_score": 57,
@@ -583,7 +600,8 @@
         "streaming": false,
         "translate": false,
         "lang_detect": false,
-        "timestamps": "token"
+        "timestamps": "token",
+        "punctuation": true
       },
       "speed_score": 98,
       "accuracy_score": 69,
@@ -616,7 +634,8 @@
         "streaming": false,
         "translate": false,
         "lang_detect": false,
-        "timestamps": "token"
+        "timestamps": "token",
+        "punctuation": false
       },
       "speed_score": 96,
       "accuracy_score": 58,
@@ -649,7 +668,8 @@
         "streaming": false,
         "translate": false,
         "lang_detect": false,
-        "timestamps": "token"
+        "timestamps": "token",
+        "punctuation": true
       },
       "speed_score": 94,
       "accuracy_score": 70,
@@ -682,7 +702,8 @@
         "streaming": false,
         "translate": false,
         "lang_detect": false,
-        "timestamps": "none"
+        "timestamps": "none",
+        "punctuation": false
       },
       "speed_score": 94,
       "accuracy_score": 82,
@@ -715,7 +736,8 @@
         "streaming": false,
         "translate": false,
         "lang_detect": false,
-        "timestamps": "none"
+        "timestamps": "none",
+        "punctuation": false
       },
       "speed_score": 94,
       "accuracy_score": 83,
@@ -748,7 +770,8 @@
         "streaming": false,
         "translate": false,
         "lang_detect": false,
-        "timestamps": "none"
+        "timestamps": "none",
+        "punctuation": true
       },
       "speed_score": 37,
       "accuracy_score": 80,
@@ -781,7 +804,8 @@
         "streaming": false,
         "translate": true,
         "lang_detect": false,
-        "timestamps": "none"
+        "timestamps": "none",
+        "punctuation": true
       },
       "speed_score": 31,
       "accuracy_score": 82,
@@ -814,7 +838,8 @@
         "streaming": false,
         "translate": true,
         "lang_detect": false,
-        "timestamps": "none"
+        "timestamps": "none",
+        "punctuation": true
       },
       "speed_score": 30,
       "accuracy_score": 83,
@@ -847,7 +872,8 @@
         "streaming": false,
         "translate": false,
         "lang_detect": false,
-        "timestamps": "word"
+        "timestamps": "word",
+        "punctuation": true
       },
       "speed_score": 29,
       "accuracy_score": 82,
@@ -880,7 +906,8 @@
         "streaming": false,
         "translate": false,
         "lang_detect": false,
-        "timestamps": "token"
+        "timestamps": "token",
+        "punctuation": true
       },
       "speed_score": 100,
       "accuracy_score": 16,
@@ -913,7 +940,8 @@
         "streaming": true,
         "translate": false,
         "lang_detect": false,
-        "timestamps": "none"
+        "timestamps": "none",
+        "punctuation": true
       },
       "speed_score": 100,
       "accuracy_score": 47,
@@ -943,7 +971,8 @@
         "streaming": false,
         "translate": false,
         "lang_detect": false,
-        "timestamps": "none"
+        "timestamps": "none",
+        "punctuation": true
       },
       "speed_score": 100,
       "accuracy_score": 54,
@@ -973,7 +1002,8 @@
         "streaming": false,
         "translate": false,
         "lang_detect": false,
-        "timestamps": "none"
+        "timestamps": "none",
+        "punctuation": false
       },
       "speed_score": 100,
       "accuracy_score": 17,
@@ -1003,7 +1033,8 @@
         "streaming": false,
         "translate": false,
         "lang_detect": false,
-        "timestamps": "none"
+        "timestamps": "none",
+        "punctuation": true
       },
       "speed_score": 100,
       "accuracy_score": null,
@@ -1033,7 +1064,8 @@
         "streaming": false,
         "translate": false,
         "lang_detect": false,
-        "timestamps": "none"
+        "timestamps": "none",
+        "punctuation": true
       },
       "speed_score": 100,
       "accuracy_score": null,
@@ -1063,7 +1095,8 @@
         "streaming": false,
         "translate": false,
         "lang_detect": false,
-        "timestamps": "none"
+        "timestamps": "none",
+        "punctuation": true
       },
       "speed_score": 100,
       "accuracy_score": 29,
@@ -1093,7 +1126,8 @@
         "streaming": false,
         "translate": false,
         "lang_detect": false,
-        "timestamps": "none"
+        "timestamps": "none",
+        "punctuation": true
       },
       "speed_score": 100,
       "accuracy_score": 41,
@@ -1123,7 +1157,8 @@
         "streaming": false,
         "translate": false,
         "lang_detect": false,
-        "timestamps": "none"
+        "timestamps": "none",
+        "punctuation": true
       },
       "speed_score": 100,
       "accuracy_score": null,
@@ -1153,7 +1188,8 @@
         "streaming": false,
         "translate": false,
         "lang_detect": false,
-        "timestamps": "none"
+        "timestamps": "none",
+        "punctuation": true
       },
       "speed_score": 99,
       "accuracy_score": 60,
@@ -1183,7 +1219,8 @@
         "streaming": false,
         "translate": false,
         "lang_detect": false,
-        "timestamps": "none"
+        "timestamps": "none",
+        "punctuation": false
       },
       "speed_score": 99,
       "accuracy_score": 19,
@@ -1213,7 +1250,8 @@
         "streaming": false,
         "translate": false,
         "lang_detect": false,
-        "timestamps": "none"
+        "timestamps": "none",
+        "punctuation": true
       },
       "speed_score": 99,
       "accuracy_score": null,
@@ -1243,7 +1281,8 @@
         "streaming": false,
         "translate": false,
         "lang_detect": false,
-        "timestamps": "none"
+        "timestamps": "none",
+        "punctuation": false
       },
       "speed_score": 99,
       "accuracy_score": null,
@@ -1273,7 +1312,8 @@
         "streaming": false,
         "translate": false,
         "lang_detect": false,
-        "timestamps": "none"
+        "timestamps": "none",
+        "punctuation": true
       },
       "speed_score": 99,
       "accuracy_score": 38,
@@ -1303,7 +1343,8 @@
         "streaming": false,
         "translate": false,
         "lang_detect": false,
-        "timestamps": "none"
+        "timestamps": "none",
+        "punctuation": true
       },
       "speed_score": 99,
       "accuracy_score": 51,
@@ -1333,7 +1374,8 @@
         "streaming": false,
         "translate": false,
         "lang_detect": false,
-        "timestamps": "none"
+        "timestamps": "none",
+        "punctuation": true
       },
       "speed_score": 99,
       "accuracy_score": null,
@@ -1363,7 +1405,8 @@
         "streaming": true,
         "translate": false,
         "lang_detect": false,
-        "timestamps": "none"
+        "timestamps": "none",
+        "punctuation": true
       },
       "speed_score": 95,
       "accuracy_score": 69,
@@ -1393,7 +1436,8 @@
         "streaming": true,
         "translate": false,
         "lang_detect": false,
-        "timestamps": "none"
+        "timestamps": "none",
+        "punctuation": true
       },
       "speed_score": 83,
       "accuracy_score": 72,
@@ -1423,7 +1467,8 @@
         "streaming": false,
         "translate": false,
         "lang_detect": false,
-        "timestamps": "segment"
+        "timestamps": "segment",
+        "punctuation": true
       },
       "speed_score": 31,
       "accuracy_score": 79,
@@ -1456,7 +1501,8 @@
         "streaming": true,
         "translate": false,
         "lang_detect": false,
-        "timestamps": "token"
+        "timestamps": "token",
+        "punctuation": true
       },
       "speed_score": 80,
       "accuracy_score": 75,
@@ -1489,7 +1535,8 @@
         "streaming": false,
         "translate": false,
         "lang_detect": false,
-        "timestamps": "token"
+        "timestamps": "token",
+        "punctuation": true
       },
       "speed_score": 98,
       "accuracy_score": 75,
@@ -1522,7 +1569,8 @@
         "streaming": true,
         "translate": false,
         "lang_detect": false,
-        "timestamps": "token"
+        "timestamps": "token",
+        "punctuation": true
       },
       "speed_score": 96,
       "accuracy_score": 75,
@@ -1561,7 +1609,8 @@
         "streaming": false,
         "translate": false,
         "lang_detect": false,
-        "timestamps": "token"
+        "timestamps": "token",
+        "punctuation": false
       },
       "speed_score": 94,
       "accuracy_score": 78,
@@ -1594,7 +1643,8 @@
         "streaming": false,
         "translate": false,
         "lang_detect": false,
-        "timestamps": "token"
+        "timestamps": "token",
+        "punctuation": false
       },
       "speed_score": 84,
       "accuracy_score": 81,
@@ -1627,7 +1677,8 @@
         "streaming": false,
         "translate": false,
         "lang_detect": false,
-        "timestamps": "token"
+        "timestamps": "token",
+        "punctuation": false
       },
       "speed_score": 83,
       "accuracy_score": 78,
@@ -1660,7 +1711,8 @@
         "streaming": false,
         "translate": false,
         "lang_detect": true,
-        "timestamps": "token"
+        "timestamps": "token",
+        "punctuation": true
       },
       "speed_score": 79,
       "accuracy_score": 79,
@@ -1693,7 +1745,8 @@
         "streaming": false,
         "translate": false,
         "lang_detect": false,
-        "timestamps": "token"
+        "timestamps": "token",
+        "punctuation": false
       },
       "speed_score": 76,
       "accuracy_score": 83,
@@ -1726,7 +1779,8 @@
         "streaming": false,
         "translate": false,
         "lang_detect": false,
-        "timestamps": "token"
+        "timestamps": "token",
+        "punctuation": false
       },
       "speed_score": 75,
       "accuracy_score": 82,
@@ -1759,7 +1813,8 @@
         "streaming": false,
         "translate": false,
         "lang_detect": false,
-        "timestamps": "token"
+        "timestamps": "token",
+        "punctuation": true
       },
       "speed_score": 75,
       "accuracy_score": 80,
@@ -1792,7 +1847,8 @@
         "streaming": false,
         "translate": false,
         "lang_detect": true,
-        "timestamps": "none"
+        "timestamps": "none",
+        "punctuation": true
       },
       "speed_score": 38,
       "accuracy_score": 85,
@@ -1825,7 +1881,8 @@
         "streaming": false,
         "translate": false,
         "lang_detect": true,
-        "timestamps": "none"
+        "timestamps": "none",
+        "punctuation": true
       },
       "speed_score": 98,
       "accuracy_score": 71,
@@ -1858,7 +1915,8 @@
         "streaming": false,
         "translate": true,
         "lang_detect": true,
-        "timestamps": "none"
+        "timestamps": "none",
+        "punctuation": true
       },
       "speed_score": 14,
       "accuracy_score": 83,
@@ -1891,7 +1949,8 @@
         "streaming": false,
         "translate": true,
         "lang_detect": true,
-        "timestamps": "none"
+        "timestamps": "none",
+        "punctuation": true
       },
       "speed_score": 10,
       "accuracy_score": 84,
@@ -1924,7 +1983,8 @@
         "streaming": false,
         "translate": true,
         "lang_detect": true,
-        "timestamps": "segment"
+        "timestamps": "segment",
+        "punctuation": true
       },
       "speed_score": 100,
       "accuracy_score": 49,
@@ -1957,7 +2017,8 @@
         "streaming": false,
         "translate": false,
         "lang_detect": false,
-        "timestamps": "segment"
+        "timestamps": "segment",
+        "punctuation": true
       },
       "speed_score": 100,
       "accuracy_score": 58,
@@ -1990,7 +2051,8 @@
         "streaming": false,
         "translate": true,
         "lang_detect": true,
-        "timestamps": "segment"
+        "timestamps": "segment",
+        "punctuation": true
       },
       "speed_score": 99,
       "accuracy_score": 61,
@@ -2023,7 +2085,8 @@
         "streaming": false,
         "translate": false,
         "lang_detect": false,
-        "timestamps": "segment"
+        "timestamps": "segment",
+        "punctuation": true
       },
       "speed_score": 99,
       "accuracy_score": 68,
@@ -2056,7 +2119,8 @@
         "streaming": false,
         "translate": false,
         "lang_detect": false,
-        "timestamps": "segment"
+        "timestamps": "segment",
+        "punctuation": true
       },
       "speed_score": 80,
       "accuracy_score": 74,
@@ -2089,7 +2153,8 @@
         "streaming": false,
         "translate": true,
         "lang_detect": true,
-        "timestamps": "segment"
+        "timestamps": "segment",
+        "punctuation": true
       },
       "speed_score": 78,
       "accuracy_score": 72,
@@ -2122,7 +2187,8 @@
         "streaming": false,
         "translate": false,
         "lang_detect": false,
-        "timestamps": "segment"
+        "timestamps": "segment",
+        "punctuation": true
       },
       "speed_score": 44,
       "accuracy_score": 78,
@@ -2155,7 +2221,8 @@
         "streaming": false,
         "translate": false,
         "lang_detect": true,
-        "timestamps": "segment"
+        "timestamps": "segment",
+        "punctuation": true
       },
       "speed_score": 35,
       "accuracy_score": 81,
@@ -2187,7 +2254,8 @@
         "streaming": false,
         "translate": true,
         "lang_detect": true,
-        "timestamps": "segment"
+        "timestamps": "segment",
+        "punctuation": true
       },
       "speed_score": 23,
       "accuracy_score": 81,
@@ -2220,7 +2288,8 @@
         "streaming": false,
         "translate": true,
         "lang_detect": true,
-        "timestamps": "segment"
+        "timestamps": "segment",
+        "punctuation": true
       },
       "speed_score": 23,
       "accuracy_score": 79,
@@ -2253,7 +2322,8 @@
         "streaming": false,
         "translate": true,
         "lang_detect": true,
-        "timestamps": "segment"
+        "timestamps": "segment",
+        "punctuation": true
       },
       "speed_score": 23,
       "accuracy_score": 79,
@@ -2286,7 +2356,8 @@
         "streaming": false,
         "translate": true,
         "lang_detect": true,
-        "timestamps": "segment"
+        "timestamps": "segment",
+        "punctuation": true
       },
       "speed_score": 23,
       "accuracy_score": 82,

@@ -66,6 +66,10 @@ struct CatalogCaps {
     streaming: bool,
     translate: bool,
     lang_detect: bool,
+    /// Measured by `gen_catalog.py`'s PUNCTUATION table, not read from the
+    /// model card; absent or null means not measured.
+    #[serde(default)]
+    punctuation: Option<bool>,
     // `timestamps` (a string enum) is present in the catalog but has no
     // `CapabilityProbe` field yet — wire it through when the probe gains one.
 }
@@ -106,6 +110,7 @@ impl From<&CatalogModel> for ModelDescriptor {
             // catalog scores are 0–100; ModelInfo / the UI bars use 0.0–1.0.
             speed_score: m.speed_score.unwrap_or(0.0) / 100.0,
             accuracy_score: m.accuracy_score.unwrap_or(0.0) / 100.0,
+            punctuation: m.capabilities.punctuation,
             recommended_rank: m.recommended_rank,
             recommended: m.recommended,
         }
@@ -247,6 +252,25 @@ mod tests {
             assert!((0.0..=1.0).contains(&d.speed_score), "{} speed", d.id);
             assert!((0.0..=1.0).contains(&d.accuracy_score), "{} acc", d.id);
         }
+    }
+
+    #[test]
+    fn measured_punctuation_reaches_descriptors() {
+        let punctuation = |repo: &str| {
+            CATALOG
+                .iter()
+                .find(|d| matches!(&d.source, ModelSource::HuggingFace { repo_id, .. } if repo_id == repo))
+                .unwrap_or_else(|| panic!("{repo} missing from catalog"))
+                .punctuation
+        };
+        assert_eq!(
+            punctuation("handy-computer/Qwen3-ASR-1.7B-gguf"),
+            Some(true)
+        );
+        assert_eq!(
+            punctuation("handy-computer/granite-speech-5.0-470m-turboctc-gguf"),
+            Some(false)
+        );
     }
 
     #[test]

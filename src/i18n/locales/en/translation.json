@@ -152,7 +152,9 @@
       "languageOnly": "{{language}} only",
       "translation": "Can translate to English",
       "translate": "Translate",
-      "streaming": "Shows live transcription as you speak"
+      "streaming": "Shows live transcription as you speak",
+      "punctuation": "Adds punctuation to transcripts",
+      "punctuate": "Punctuation"
     },
     "providerError": "Failed to switch transcription provider"
   },
@@ -223,7 +225,8 @@
       "filters": {
         "allLanguages": "All Languages",
         "streaming": "Filter models that support live streaming transcription",
-        "translation": "Filter models that support translation to English"
+        "translation": "Filter models that support translation to English",
+        "punctuation": "Filter models that add punctuation"
       },
       "rescan": {
         "label": "Rescan",

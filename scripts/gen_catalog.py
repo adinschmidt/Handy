@@ -74,6 +74,44 @@ OVERRIDES = {
     "granite-speech-4.1-2b": {"timestamps": "none"},
 }
 
+# ───────────────────────── punctuation (measured) ───────────────────────────
+# Whether transcripts come out punctuated. No card or GGUF field says so
+# (transcribe.cpp's `punctuation` capability is still unset for most models,
+# and a byte-level vocab can spell punctuation the model never emits), so this
+# was measured on 2026-10-28: each model's smallest quant transcribed
+# transcribe.cpp's samples through `handy --transcribe-file` with default run
+# options — jfk + fleurs-en for English models, the model's own language
+# otherwise (plus its -long clip where -short came out bare). Punctuated means
+# any output had sentence punctuation, CJK and Arabic forms included.
+# Voxtral Small was not run (14 GB); its Mistral card shows punctuated output,
+# as did both Voxtral Mini models here. Slugs in neither set stay unmeasured.
+PUNCTUATED = {
+    "Breeze-ASR-25", "canary-180m-flash", "canary-1b", "canary-1b-flash", "canary-1b-v2",
+    "canary-qwen-2.5b", "cohere-transcribe-03-2026", "cohere-transcribe-arabic-07-2026",
+    "Fun-ASR-Nano-2512", "gigaam-v3-e2e-ctc", "gigaam-v3-e2e-rnnt", "granite-4.0-1b-speech",
+    "granite-speech-4.1-2b", "granite-speech-4.1-2b-nar", "granite-speech-4.1-2b-plus",
+    "medasr", "moonshine-base", "moonshine-base-ja", "moonshine-base-uk", "moonshine-base-vi",
+    "moonshine-base-zh", "moonshine-streaming-medium", "moonshine-streaming-small",
+    "moonshine-streaming-tiny", "moonshine-tiny", "moonshine-tiny-ja", "moonshine-tiny-ko",
+    "moonshine-tiny-uk", "moonshine-tiny-vi", "moonshine-tiny-zh", "moss-transcribe-diarize",
+    "multitalker-parakeet-streaming-0.6b-v1", "nemotron-3.5-asr-streaming-0.6b",
+    "nemotron-speech-streaming-en-0.6b", "parakeet-primeline", "parakeet-tdt-0.6b-v2",
+    "parakeet-tdt-0.6b-v3", "parakeet-tdt_ctc-1.1b", "parakeet-tdt_ctc-110m",
+    "parakeet-unified-en-0.6b", "Qwen3-ASR-0.6B", "Qwen3-ASR-1.7B", "SenseVoiceSmall",
+    "Voxtral-Mini-3B-2507", "Voxtral-Mini-4B-Realtime-2602", "Voxtral-Small-24B-2507",
+    "whisper-base", "whisper-base.en", "whisper-large", "whisper-large-v2", "whisper-large-v3",
+    "whisper-large-v3-turbo", "whisper-medium", "whisper-medium.en", "whisper-small",
+    "whisper-small.en", "whisper-tiny", "whisper-tiny.en",
+}
+UNPUNCTUATED = {
+    "Fun-ASR-MLT-Nano-2512", "gigaam-v3-ctc", "gigaam-v3-rnnt",
+    "granite-speech-5.0-470m-turboctc", "granite-speech-5.0-470m-turboctc-nc",
+    "moonshine-base-ar", "moonshine-base-ko", "moonshine-tiny-ar", "parakeet-ctc-0.6b",
+    "parakeet-ctc-1.1b", "parakeet-rnnt-0.6b", "parakeet-rnnt-1.1b", "parakeet-tdt-1.1b",
+}
+def punctuation(s):
+    return True if s in PUNCTUATED else False if s in UNPUNCTUATED else None
+
 # ───────────────────────── helpers ──────────────────────────────────────────
 ARCH = ["whisper","moonshine-streaming","moonshine","parakeet","canary-qwen","canary","voxtral",
         "granite-speech","granite","qwen3","gigaam","sensevoice","cohere","fun-asr","nemotron","medasr",
@@ -230,7 +268,8 @@ def build(repo):
     gg = probe_header(repo, q8["filename"]) if q8 else {}
 
     caps = {"streaming": bool(b.get("streaming")), "translate": bool(b.get("translate")),
-            "lang_detect": bool(b.get("lang_detect")), "timestamps": b.get("timestamps", "none")}
+            "lang_detect": bool(b.get("lang_detect")), "timestamps": b.get("timestamps", "none"),
+            "punctuation": punctuation(s)}
     ryz = b.get("rtf_ryzen_4750u") or {};  rtf = ryz.get("vulkan", ryz.get("cpu"))
 
     # Default-quant policy by model size (params from general.size_label):

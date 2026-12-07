@@ -2,6 +2,7 @@ import React from "react";
 import { useTranslation } from "react-i18next";
 import {
   AudioLines,
+  CaseSensitive,
   Check,
   Download,
   Globe,
@@ -259,6 +260,15 @@ const ModelCard: React.FC<ModelCardProps> = ({
           >
             <AudioLines className="w-3.5 h-3.5" />
             <span>{t("modelSelector.streaming")}</span>
+          </div>
+        )}
+        {model.supports_punctuation && (
+          <div
+            className="flex items-center gap-1 text-xs text-text/50"
+            title={t("modelSelector.capabilities.punctuation")}
+          >
+            <CaseSensitive className="w-3.5 h-3.5" />
+            <span>{t("modelSelector.capabilities.punctuate")}</span>
           </div>
         )}
         {showModelSize && (
