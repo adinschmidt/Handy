@@ -217,7 +217,9 @@ pub(crate) fn language_identity(language: &str) -> String {
 // otherwise (plus its -long clip where -short came out bare). Punctuated means
 // any output had sentence punctuation, CJK and Arabic forms included.
 // Voxtral Small was not run (14 GB); its Mistral card shows punctuated output,
-// as did both Voxtral Mini models here. Ids in neither list stay unmeasured.
+// as did both Voxtral Mini models here. Cohere Transcribe 2 and 2 Nano were
+// measured on 2026-12-07 the same way, with espeak-ng clips in English, French
+// and German in place of fleurs-en. Ids in neither list stay unmeasured.
 
 /// Catalog ids whose transcripts came out punctuated.
 const PUNCTUATED: &[&str] = &[
@@ -228,6 +230,8 @@ const PUNCTUATED: &[&str] = &[
     "canary-1b-v2",
     "canary-qwen-2.5b",
     "cohere-transcribe-03-2026",
+    "cohere-transcribe-2.0",
+    "cohere-transcribe-2.0-nano",
     "cohere-transcribe-arabic-07-2026",
     "Fun-ASR-Nano-2512",
     "gigaam-v3-e2e-ctc",
