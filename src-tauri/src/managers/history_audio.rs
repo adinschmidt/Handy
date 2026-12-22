@@ -171,7 +171,14 @@ fn run_playback_worker(
     let mut session: Option<PlaybackSession> = None;
 
     loop {
-        match rx.recv_timeout(STATE_REFRESH_INTERVAL) {
+        // Only a loaded recording has a position to refresh; without one, sleep
+        // until the next command.
+        let command = if session.is_some() {
+            rx.recv_timeout(STATE_REFRESH_INTERVAL)
+        } else {
+            rx.recv().map_err(Into::into)
+        };
+        match command {
             Ok(PlaybackCommand::Play {
                 file_name,
                 path,
@@ -346,6 +353,16 @@ mod tests {
         for position in [-1.0, f64::NAN, f64::INFINITY, f64::MAX] {
             assert!(manager.seek("silent.wav".into(), position).is_err());
         }
+    }
+
+    #[test]
+    fn idle_worker_answers_commands_and_shuts_down() {
+        let manager = HistoryAudioManager::new();
+        thread::sleep(STATE_REFRESH_INTERVAL * 2);
+        assert!(manager.pause("silent.wav".into()).is_err());
+        assert_eq!(manager.stop("silent.wav".into()).unwrap().file_name, None);
+        // Joins the worker, so a missed shutdown hangs here.
+        drop(manager);
     }
 
     #[test]
