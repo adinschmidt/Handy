@@ -1,6 +1,6 @@
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 use crate::apple_intelligence;
-use crate::audio_feedback::{play_feedback_sound, play_feedback_sound_blocking, SoundType};
+use crate::audio_feedback::{play_feedback_sound, prepare_feedback_sound, SoundType};
 use crate::audio_toolkit::VadPolicy;
 use crate::managers::audio::{recording_notice_code, AudioRecordingManager};
 use crate::managers::history::HistoryManager;
@@ -653,6 +653,10 @@ impl ShortcutAction for TranscribeAction {
                     "Recording request accepted in {:?}; waiting for first microphone samples",
                     recording_start_time.elapsed()
                 );
+                // Wake the speakers while the first samples arrive. Not sooner:
+                // PipeWire opens one device at a time, so sleeping speakers
+                // opened alongside the microphone held it up by 200 ms.
+                let start_sound = prepare_feedback_sound(app, SoundType::Start);
                 let generation = readiness.generation();
                 let app_clone = app.clone();
                 let rm_clone = Arc::clone(&rm);
@@ -690,7 +694,9 @@ impl ShortcutAction for TranscribeAction {
                     // fixed delay. The helper returns immediately when feedback
                     // is disabled; mute still follows the same readiness point.
                     if rm_clone.is_recording_readiness_current(generation) {
-                        play_feedback_sound_blocking(&app_clone, SoundType::Start);
+                        if let Some(sound) = start_sound {
+                            sound.play_blocking();
+                        }
                     }
                     if rm_clone.is_recording_readiness_current(generation) {
                         rm_clone.apply_mute();

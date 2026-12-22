@@ -928,6 +928,11 @@ pub fn run(cli_args: CliArgs) {
                 .level(log::LevelFilter::Trace) // Set to most verbose level globally
                 // The PulseAudio client logs every request and reply at debug.
                 .level_for("pulseaudio", log::LevelFilter::Info)
+                // It logs just before it hands over the opened microphone.
+                // Writing that line often took long enough to lose the first
+                // 20 ms of a recording, so `AudioRecordingManager` logs the
+                // same details once recording has started.
+                .level_for("handy_recorder::capture::engine", log::LevelFilter::Warn)
                 .max_file_size(500_000)
                 .rotation_strategy(RotationStrategy::KeepOne)
                 .clear_targets()

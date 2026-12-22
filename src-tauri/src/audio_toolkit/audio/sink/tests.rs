@@ -14,6 +14,7 @@ struct ScriptedVad {
 
 impl VoiceActivityDetector for ScriptedVad {
     fn push_frame<'a>(&'a mut self, frame: &'a [f32]) -> anyhow::Result<VadFrame<'a>> {
+        assert_eq!(frame.len(), self.frame_samples, "VAD needs whole frames");
         Ok(if frame[0] != 0.0 {
             VadFrame::Speech(frame)
         } else {
@@ -97,6 +98,14 @@ fn readiness_fires_once_on_the_first_chunk() {
 }
 
 #[test]
+fn readiness_does_not_wait_for_a_whole_vad_frame() {
+    let mut h = harness(VadPolicy::Offline);
+    h.sink.process_chunk(chunk(&[1.0], 1));
+    assert!(h.ready.try_recv().is_ok());
+    assert!(h.fed.lock().unwrap().is_empty());
+}
+
+#[test]
 fn readiness_waiter_wakes_when_a_recording_ends_without_audio() {
     let h = harness(VadPolicy::Offline);
     let _ = h.sink.finish();
@@ -156,6 +165,22 @@ fn vad_keeps_speech_frames_only() {
     let expected = [[1.0; FRAME], [2.0; FRAME]].concat();
     assert_eq!(*h.fed.lock().unwrap(), expected);
     assert_eq!(h.sink.finish().samples, expected);
+}
+
+#[test]
+fn vad_frames_are_gathered_across_chunks() {
+    let mut h = harness(VadPolicy::Offline);
+    // Chunks of 3 make frames [1, 2, 3, 4] (speech), [0, 6, 7, 8] (noise),
+    // and [9], which is padded when the recording ends.
+    for samples in [[1.0, 2.0, 3.0], [4.0, 0.0, 6.0], [7.0, 8.0, 9.0]] {
+        h.sink.process_chunk(chunk(&samples, 3));
+    }
+    assert_eq!(*h.fed.lock().unwrap(), [1.0, 2.0, 3.0, 4.0]);
+
+    let fed = Arc::clone(&h.fed);
+    let expected = [1.0, 2.0, 3.0, 4.0, 9.0, 0.0, 0.0, 0.0];
+    assert_eq!(h.sink.finish().samples, expected);
+    assert_eq!(*fed.lock().unwrap(), expected);
 }
 
 #[test]

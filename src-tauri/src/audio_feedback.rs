@@ -4,12 +4,16 @@ use crate::audio_toolkit::{list_output_devices, OutputDevice};
 use crate::settings::SoundTheme;
 use crate::settings::{self, AppSettings};
 use log::{debug, error, warn};
+use rodio::buffer::SamplesBuffer;
+use rodio::cpal;
 use rodio::mixer::Mixer;
 use rodio::{DeviceSinkBuilder, MixerDeviceSink, Source};
 use std::fs::File;
 use std::io::BufReader;
 use std::num::NonZero;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Arc};
 use std::thread;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager};
@@ -17,14 +21,18 @@ use tauri::{AppHandle, Manager};
 /// Time a feedback sound may take beyond its own length before the wait for
 /// it gives up.
 const FEEDBACK_SLACK: Duration = Duration::from_secs(2);
-/// Wait limit for a sound whose length the decoder cannot report.
-const FEEDBACK_UNKNOWN_LENGTH: Duration = Duration::from_secs(10);
 /// The start sound holds up recording, so notice its end promptly.
 const FEEDBACK_POLL_INTERVAL: Duration = Duration::from_millis(5);
+/// Samples up to this level (-60 dBFS) count as silence before a sound.
+const SILENCE_LEVEL: f32 = 0.001;
 
 /// An open output that sounds are mixed into.
 pub(crate) enum OutputStream {
-    Rodio(MixerDeviceSink),
+    Rodio {
+        stream: MixerDeviceSink,
+        /// Set when the stream stops for good, such as when its device goes.
+        failed: Arc<AtomicBool>,
+    },
     /// A rodio mixer drained into a sound server playback stream.
     #[cfg(target_os = "linux")]
     Pulse {
@@ -36,9 +44,17 @@ pub(crate) enum OutputStream {
 impl OutputStream {
     pub(crate) fn mixer(&self) -> &Mixer {
         match self {
-            OutputStream::Rodio(stream) => stream.mixer(),
+            OutputStream::Rodio { stream, .. } => stream.mixer(),
             #[cfg(target_os = "linux")]
             OutputStream::Pulse { mixer, .. } => mixer,
+        }
+    }
+
+    fn failed(&self) -> bool {
+        match self {
+            OutputStream::Rodio { failed, .. } => failed.load(Ordering::Acquire),
+            #[cfg(target_os = "linux")]
+            OutputStream::Pulse { .. } => false,
         }
     }
 }
@@ -89,14 +105,68 @@ pub fn play_feedback_sound(app: &AppHandle, sound_type: SoundType) {
     }
 }
 
-pub fn play_feedback_sound_blocking(app: &AppHandle, sound_type: SoundType) {
+/// A feedback sound whose output is already opening, so playing it doesn't
+/// wait for sleeping speakers. Dropping it closes the output without a sound.
+pub struct PreparedSound {
+    play: mpsc::Sender<()>,
+    /// Disconnects when the sound has ended or couldn't play.
+    finished: mpsc::Receiver<()>,
+}
+
+impl PreparedSound {
+    /// Plays the sound and waits for it to end.
+    pub fn play_blocking(self) {
+        if self.play.send(()).is_ok() {
+            let _ = self.finished.recv();
+        }
+    }
+}
+
+/// Starts opening the output for a feedback sound. `None` if feedback is off.
+pub fn prepare_feedback_sound(app: &AppHandle, sound_type: SoundType) -> Option<PreparedSound> {
     let settings = settings::get_settings(app);
     if !settings.audio_feedback {
-        return;
+        return None;
     }
-    if let Some(path) = resolve_sound_path(app, &settings, sound_type) {
-        play_sound_blocking(app, &path);
+    let path = resolve_sound_path(app, &settings, sound_type)?;
+    let (play, play_requested) = mpsc::channel();
+    let (finished_tx, finished) = mpsc::channel();
+    thread::spawn(move || {
+        let _finished = finished_tx;
+        if let Err(e) = play_when_requested(
+            &path,
+            settings.selected_output_device,
+            settings.audio_feedback_volume,
+            &play_requested,
+        ) {
+            error!("Failed to play sound '{}': {}", path.display(), e);
+        }
+    });
+    Some(PreparedSound { play, finished })
+}
+
+fn play_when_requested(
+    path: &Path,
+    selected_device: Option<String>,
+    volume: f32,
+    play_requested: &mpsc::Receiver<()>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let early_output = open_output_stream(selected_device.clone());
+    let sound = load_sound(path)?;
+    if play_requested.recv().is_err() {
+        return Ok(());
     }
+    // Opening the microphone can switch a Bluetooth headset to its call
+    // profile, which can break an output opened meanwhile.
+    let output = match early_output {
+        Ok(output) if !output.failed() => output,
+        _ => {
+            debug!("The output opened ahead of the feedback sound failed; opening it again");
+            open_output_stream(selected_device)?
+        }
+    };
+    play_to_end(&output, sound, volume);
+    Ok(())
 }
 
 pub fn play_test_sound(app: &AppHandle, sound_type: SoundType) {
@@ -133,18 +203,38 @@ fn play_audio_file(
     selected_device: Option<String>,
     volume: f32,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let stream_handle = open_output_stream(selected_device)?;
-    let mixer = stream_handle.mixer();
+    let output = open_output_stream(selected_device)?;
+    play_to_end(&output, load_sound(path)?, volume);
+    Ok(())
+}
 
-    let file = File::open(path)?;
-    let source = rodio::Decoder::new(BufReader::new(file))?;
+/// Decodes a sound, leaving out the silence it begins with (up to 21 ms in the
+/// bundled ones) so that it is heard as soon as it plays.
+fn load_sound(path: &Path) -> Result<SamplesBuffer, Box<dyn std::error::Error>> {
+    let source = rodio::Decoder::new(BufReader::new(File::open(path)?))?;
+    let (channels, sample_rate) = (source.channels(), source.sample_rate());
+    let mut samples: Vec<f32> = source.collect();
+    samples.drain(..leading_silence(&samples, usize::from(channels.get())));
+    Ok(SamplesBuffer::new(channels, sample_rate, samples))
+}
+
+/// Interleaved samples before the first frame that isn't silent. 0 if every
+/// frame is.
+fn leading_silence(samples: &[f32], channels: usize) -> usize {
+    samples
+        .iter()
+        .position(|sample| sample.abs() > SILENCE_LEVEL)
+        .map_or(0, |first| first - first % channels)
+}
+
+fn play_to_end(output: &OutputStream, sound: SamplesBuffer, volume: f32) {
     // A wedged device or stalled sound server never finishes the sound, and
     // the start sound holds up recording, so bound the wait by its length.
-    let limit = source.total_duration().unwrap_or(FEEDBACK_UNKNOWN_LENGTH) + FEEDBACK_SLACK;
+    let limit = sound.total_duration().unwrap_or_default() + FEEDBACK_SLACK;
 
-    let player = rodio::Player::connect_new(mixer);
+    let player = rodio::Player::connect_new(output.mixer());
     player.set_volume(volume);
-    player.append(source);
+    player.append(sound);
     let started = Instant::now();
     while !player.empty() {
         if started.elapsed() > limit {
@@ -153,8 +243,6 @@ fn play_audio_file(
         }
         thread::sleep(FEEDBACK_POLL_INTERVAL);
     }
-
-    Ok(())
 }
 
 pub(crate) fn open_output_stream(
@@ -186,10 +274,30 @@ pub(crate) fn open_output_stream(
 
     // rodio defaults to a fixed 2048-frame buffer, which some Bluetooth
     // outputs reject (#2524).
-    let device_sink = sink_builder
-        .with_buffer_size(rodio::cpal::BufferSize::Default)
+    let failed = Arc::new(AtomicBool::new(false));
+    let stream = sink_builder
+        .with_buffer_size(cpal::BufferSize::Default)
+        .with_error_callback({
+            let failed = Arc::clone(&failed);
+            move |error: cpal::Error| {
+                if stream_survives(error.kind()) {
+                    debug!("Audio output: {error}");
+                } else {
+                    warn!("Audio output failed: {error}");
+                    failed.store(true, Ordering::Release);
+                }
+            }
+        })
         .open_stream()?;
-    Ok(OutputStream::Rodio(device_sink))
+    Ok(OutputStream::Rodio { stream, failed })
+}
+
+/// Whether an output keeps playing after reporting this kind of error.
+fn stream_survives(error: cpal::ErrorKind) -> bool {
+    matches!(
+        error,
+        cpal::ErrorKind::DeviceChanged | cpal::ErrorKind::RealtimeDenied | cpal::ErrorKind::Xrun
+    )
 }
 
 /// Mixes sounds the way rodio's own output does, but drains the mixer into a
@@ -215,9 +323,34 @@ fn open_pulse_output(sink: &PulseSink) -> Result<OutputStream, Box<dyn std::erro
 
 #[cfg(test)]
 mod tests {
-    use super::play_audio_file;
+    use super::{leading_silence, load_sound, play_audio_file};
     use crate::audio_toolkit::{list_output_devices, save_wav_file};
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn leading_silence_ends_on_a_whole_frame() {
+        // The right channel of the third stereo frame is the first to sound.
+        let samples = [0.0, 0.0, 0.0005, -0.0005, 0.0, -0.5, 0.0, 0.0];
+        assert_eq!(leading_silence(&samples, 2), 4);
+        assert_eq!(leading_silence(&[0.5, 0.0], 2), 0);
+    }
+
+    #[test]
+    fn an_all_silent_sound_is_left_whole() {
+        assert_eq!(leading_silence(&[0.0; 8], 2), 0);
+        assert_eq!(leading_silence(&[], 2), 0);
+    }
+
+    #[test]
+    fn bundled_sounds_start_without_silence() {
+        for name in ["marimba_start", "marimba_stop", "pop_start", "pop_stop"] {
+            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join(format!("resources/{name}.wav"));
+            let samples: Vec<f32> = load_sound(&path).unwrap().collect();
+            assert!(!samples.is_empty(), "{name} should still have a sound");
+            assert_eq!(leading_silence(&samples, 1), 0, "{name}");
+        }
+    }
 
     /// Plays a quiet 0.3 s tone through the feedback path on the output whose
     /// name contains `HANDY_TEST_OUTPUT`.
