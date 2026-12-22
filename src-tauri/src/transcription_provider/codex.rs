@@ -3,6 +3,7 @@ use anyhow::{anyhow, Context, Result};
 use reqwest::multipart::Form;
 use reqwest::StatusCode;
 use serde::Deserialize;
+use std::sync::Arc;
 
 const TRANSCRIPT_PATH: &str = "v1/audio/transcriptions";
 
@@ -26,10 +27,10 @@ struct CodexTranscriptionResponse {
 pub async fn transcribe(
     base_url: &str,
     api_key: Option<&str>,
-    samples: &[f32],
+    samples: &Arc<Vec<f32>>,
     language: Option<&str>,
 ) -> Result<ProviderTranscript> {
-    let file = super::opus_audio_part(samples).await?;
+    let file = super::opus_audio_part(samples, 0..samples.len()).await?;
     let mut form = Form::new()
         .part("file", file)
         .text("model", "whisper-1")
@@ -74,6 +75,7 @@ pub async fn transcribe(
 mod tests {
     use super::{normalize_language, transcribe};
     use crate::settings::AppSettings;
+    use std::sync::Arc;
     use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -96,9 +98,14 @@ mod tests {
             .mount(&server)
             .await;
 
-        let transcript = transcribe(&server.uri(), None, &[0.0, 0.25, -0.25], Some("en"))
-            .await
-            .unwrap();
+        let transcript = transcribe(
+            &server.uri(),
+            None,
+            &Arc::new(vec![0.0, 0.25, -0.25]),
+            Some("en"),
+        )
+        .await
+        .unwrap();
         assert_eq!(
             transcript.finish(&AppSettings::default()),
             "hello from codex"
@@ -133,9 +140,14 @@ mod tests {
             .mount(&server)
             .await;
 
-        transcribe(&server.uri(), Some("test-secret-key"), &[0.0], None)
-            .await
-            .unwrap();
+        transcribe(
+            &server.uri(),
+            Some("test-secret-key"),
+            &Arc::new(vec![0.0]),
+            None,
+        )
+        .await
+        .unwrap();
 
         let requests = server.received_requests().await.unwrap();
         assert_eq!(
@@ -162,9 +174,14 @@ mod tests {
             .mount(&server)
             .await;
 
-        let transcript = transcribe(&format!("{}/asr", server.uri()), None, &[0.0], None)
-            .await
-            .unwrap();
+        let transcript = transcribe(
+            &format!("{}/asr", server.uri()),
+            None,
+            &Arc::new(vec![0.0]),
+            None,
+        )
+        .await
+        .unwrap();
         assert_eq!(transcript.finish(&AppSettings::default()), "hello");
     }
 
@@ -177,7 +194,7 @@ mod tests {
             .mount(&server)
             .await;
 
-        let error = transcribe(&server.uri(), None, &[0.0], None)
+        let error = transcribe(&server.uri(), None, &Arc::new(vec![0.0]), None)
             .await
             .unwrap_err()
             .to_string();

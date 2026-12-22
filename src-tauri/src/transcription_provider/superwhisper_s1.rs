@@ -4,6 +4,7 @@ use anyhow::{anyhow, Result};
 use futures_util::{stream, StreamExt, TryStreamExt};
 use reqwest::multipart::{Form, Part};
 use serde::Deserialize;
+use std::sync::Arc;
 
 #[derive(Deserialize)]
 struct Region {
@@ -116,7 +117,7 @@ async fn bootstrap(
 
 pub async fn transcribe(
     credentials: SuperwhisperCredentials<'_>,
-    samples: &[f32],
+    samples: &Arc<Vec<f32>>,
     language: Option<&str>,
     keyterms: &[String],
 ) -> Result<super::ProviderTranscript> {
@@ -129,14 +130,14 @@ pub async fn transcribe(
 async fn transcribe_chunked_at(
     host: &reqwest::Url,
     key: &InferenceKey,
-    samples: &[f32],
+    samples: &Arc<Vec<f32>>,
     language: Option<&str>,
     keyterms: &[String],
     chunk_max: usize,
 ) -> Result<super::ProviderTranscript> {
     let mut parts: Vec<super::ProviderTranscript> = stream::iter(chunk_ranges(samples, chunk_max))
         .map(|range| async move {
-            let audio = super::opus_audio_part(&samples[range]).await?;
+            let audio = super::opus_audio_part(samples, range).await?;
             run_at(host, key, audio, language, keyterms).await
         })
         .buffered(PARALLEL_UPLOADS)
@@ -235,7 +236,9 @@ mod tests {
             .expect(1)
             .mount(&server)
             .await;
-        let audio = super::super::opus_audio_part(&[0.0; 160]).await.unwrap();
+        let audio = super::super::opus_audio_part(&Arc::new(vec![0.0; 160]), 0..160)
+            .await
+            .unwrap();
         let transcript = run_at(
             &server.uri().parse().unwrap(),
             &key,
@@ -276,7 +279,7 @@ mod tests {
             &InferenceKey {
                 key: "test-token".into(),
             },
-            &[0.1; 2500],
+            &Arc::new(vec![0.1; 2500]),
             None,
             &[],
             1000,

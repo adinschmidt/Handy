@@ -2,6 +2,7 @@ use super::ProviderTranscript;
 use anyhow::{anyhow, Context, Result};
 use reqwest::multipart::Form;
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
 use std::time::Duration;
 
 const BASE_URL: &str = "https://openrouter.ai/api/v1";
@@ -73,7 +74,7 @@ async fn fetch_models_at(base_url: &str, api_key: &str) -> Result<Vec<Openrouter
 pub async fn transcribe(
     api_key: &str,
     model: &str,
-    samples: &[f32],
+    samples: &Arc<Vec<f32>>,
     language: Option<&str>,
 ) -> Result<ProviderTranscript> {
     transcribe_at(BASE_URL, api_key, model, samples, language).await
@@ -83,14 +84,14 @@ async fn transcribe_at(
     base_url: &str,
     api_key: &str,
     model: &str,
-    samples: &[f32],
+    samples: &Arc<Vec<f32>>,
     language: Option<&str>,
 ) -> Result<ProviderTranscript> {
     let api_key = require_key(api_key)?;
     if model.trim().is_empty() {
         return Err(anyhow!("Select an OpenRouter transcription model first"));
     }
-    let file = super::opus_audio_part(samples).await?;
+    let file = super::opus_audio_part(samples, 0..samples.len()).await?;
     let mut form = Form::new()
         .part("file", file)
         .text("model", model.to_string());
@@ -152,7 +153,7 @@ mod tests {
             &server.uri(),
             "test-key",
             "vendor/stt",
-            &[0.0, 0.25],
+            &Arc::new(vec![0.0, 0.25]),
             Some("en"),
         )
         .await
@@ -182,19 +183,29 @@ mod tests {
             .respond_with(ResponseTemplate::new(401).set_body_string("secret diagnostic"))
             .mount(&server)
             .await;
-        let error = transcribe_at(&server.uri(), "test-key", "vendor/stt", &[0.0], None)
-            .await
-            .unwrap_err()
-            .to_string();
+        let error = transcribe_at(
+            &server.uri(),
+            "test-key",
+            "vendor/stt",
+            &Arc::new(vec![0.0]),
+            None,
+        )
+        .await
+        .unwrap_err()
+        .to_string();
         assert!(error.contains("Check the API key"));
         assert!(!error.contains("secret diagnostic"));
         let requests = server.received_requests().await.unwrap();
         assert!(!String::from_utf8_lossy(&requests[0].body).contains("name=\"language\""));
-        assert!(transcribe_at(&server.uri(), "", "vendor/stt", &[0.0], None)
-            .await
-            .is_err());
-        assert!(transcribe_at(&server.uri(), "test-key", "", &[0.0], None)
-            .await
-            .is_err());
+        assert!(
+            transcribe_at(&server.uri(), "", "vendor/stt", &Arc::new(vec![0.0]), None)
+                .await
+                .is_err()
+        );
+        assert!(
+            transcribe_at(&server.uri(), "test-key", "", &Arc::new(vec![0.0]), None)
+                .await
+                .is_err()
+        );
     }
 }

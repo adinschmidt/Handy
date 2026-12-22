@@ -12,6 +12,7 @@ use crate::managers::transcription::{
 };
 use crate::settings::{AppSettings, TranscriptionProvider};
 use anyhow::{anyhow, Context, Result};
+use std::ops::Range;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 use tauri::{AppHandle, Manager};
@@ -24,11 +25,16 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(310);
 
 static HTTP_CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
 
-/// Encode cloud uploads without blocking the async executor.
-async fn opus_audio_part(samples: &[f32]) -> Result<reqwest::multipart::Part> {
-    let samples = samples.to_vec();
+/// Encode `range` of a recording as a cloud upload without blocking the async
+/// executor. The recording is shared because the encoder runs on its own
+/// thread, and a copy of a long one is tens of megabytes.
+async fn opus_audio_part(
+    samples: &Arc<Vec<f32>>,
+    range: Range<usize>,
+) -> Result<reqwest::multipart::Part> {
+    let samples = Arc::clone(samples);
     let audio = tauri::async_runtime::spawn_blocking(move || {
-        crate::audio_toolkit::encode_ogg_opus(&samples)
+        crate::audio_toolkit::encode_ogg_opus(&samples[range])
     })
     .await
     .context("Audio encoding task failed")?
@@ -166,7 +172,7 @@ fn cloud_language(settings: &AppSettings) -> LanguageDecision {
 async fn transcribe_cloud(
     provider: TranscriptionProvider,
     settings: &AppSettings,
-    samples: &[f32],
+    samples: &Arc<Vec<f32>>,
 ) -> Result<ProviderTranscript> {
     match provider {
         TranscriptionProvider::CodexAsr => {
@@ -236,7 +242,7 @@ async fn transcribe_cloud(
 pub async fn transcribe_recording(
     app: &AppHandle,
     settings: AppSettings,
-    samples: Vec<f32>,
+    samples: Arc<Vec<f32>>,
 ) -> Result<Transcription> {
     // The provider is resolved here, when the audio is complete, rather than
     // when recording started. Switching providers mid-dictation is therefore
@@ -244,9 +250,12 @@ pub async fn transcribe_recording(
     // (VAD policy, overlay style) that was chosen for the previous provider.
     let manager = Arc::clone(&app.state::<Arc<TranscriptionManager>>());
     if !is_cloud_provider(&settings) {
-        return tauri::async_runtime::spawn_blocking(move || manager.transcribe_recording(samples))
-            .await
-            .map_err(|err| anyhow!("Transcription task panicked: {}", err))?;
+        return tauri::async_runtime::spawn_blocking(move || {
+            // Copies only if the history WAV is still being written from it.
+            manager.transcribe_recording(Arc::unwrap_or_clone(samples))
+        })
+        .await
+        .map_err(|err| anyhow!("Transcription task panicked: {}", err))?;
     }
 
     // Cloud targets never consume a live decode, but one may still be running:
@@ -261,7 +270,7 @@ pub async fn transcribe_recording(
 /// History entry transcribed again, or a file.
 pub async fn transcribe_cloud_clip(
     settings: &AppSettings,
-    samples: &[f32],
+    samples: &Arc<Vec<f32>>,
 ) -> Result<Transcription> {
     let transcript =
         transcribe_cloud(settings.selected_transcription_provider, settings, samples).await?;
@@ -273,8 +282,31 @@ pub async fn transcribe_cloud_clip(
 
 #[cfg(test)]
 mod tests {
-    use super::ProviderTranscript;
+    use super::{opus_audio_part, ProviderTranscript};
     use crate::settings::AppSettings;
+    use std::sync::Arc;
+
+    #[tokio::test]
+    async fn uploads_only_the_given_range_without_keeping_the_recording() {
+        let server = wiremock::MockServer::start().await;
+        let samples: Arc<Vec<f32>> =
+            Arc::new((0..16_000).map(|i| (i as f32 * 0.1).sin()).collect());
+        let part = opus_audio_part(&samples, 4_000..12_000).await.unwrap();
+        assert_eq!(Arc::strong_count(&samples), 1);
+
+        let form = reqwest::multipart::Form::new().part("file", part);
+        reqwest::Client::new()
+            .post(server.uri())
+            .multipart(form)
+            .send()
+            .await
+            .unwrap();
+        let body = &server.received_requests().await.unwrap()[0].body;
+        let expected = crate::audio_toolkit::encode_ogg_opus(&samples[4_000..12_000]).unwrap();
+        assert!(body
+            .windows(expected.len())
+            .any(|window| window == expected));
+    }
 
     #[test]
     fn restores_protected_spans_after_cleanup() {

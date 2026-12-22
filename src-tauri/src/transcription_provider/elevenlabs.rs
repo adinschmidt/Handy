@@ -2,6 +2,7 @@ use crate::transcription_provider::ProviderTranscript;
 use anyhow::{anyhow, Context, Result};
 use reqwest::multipart::Form;
 use serde::Deserialize;
+use std::sync::Arc;
 
 const API_BASE_URL: &str = "https://api.elevenlabs.io";
 const TRANSCRIPT_PATH: &str = "v1/speech-to-text";
@@ -131,7 +132,7 @@ fn to_transcript(response: ElevenLabsTranscriptionResponse) -> ProviderTranscrip
 
 pub async fn transcribe(
     api_key: &str,
-    samples: &[f32],
+    samples: &Arc<Vec<f32>>,
     language: Option<&str>,
     tag_audio_events: bool,
 ) -> Result<ProviderTranscript> {
@@ -141,7 +142,7 @@ pub async fn transcribe(
 async fn transcribe_at(
     base_url: &str,
     api_key: &str,
-    samples: &[f32],
+    samples: &Arc<Vec<f32>>,
     language: Option<&str>,
     tag_audio_events: bool,
 ) -> Result<ProviderTranscript> {
@@ -151,7 +152,7 @@ async fn transcribe_at(
         ));
     }
 
-    let file = super::opus_audio_part(samples).await?;
+    let file = super::opus_audio_part(samples, 0..samples.len()).await?;
     let mut form = Form::new()
         .part("file", file)
         .text("model_id", MODEL_ID)
@@ -194,6 +195,7 @@ mod tests {
         ElevenLabsWord,
     };
     use crate::settings::AppSettings;
+    use std::sync::Arc;
     use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -251,9 +253,15 @@ mod tests {
             .mount(&server)
             .await;
 
-        transcribe_at(&server.uri(), "test-secret-key", &[0.0], None, false)
-            .await
-            .unwrap();
+        transcribe_at(
+            &server.uri(),
+            "test-secret-key",
+            &Arc::new(vec![0.0]),
+            None,
+            false,
+        )
+        .await
+        .unwrap();
 
         let requests = server.received_requests().await.unwrap();
         let body = String::from_utf8_lossy(&requests[0].body);
@@ -289,7 +297,7 @@ mod tests {
         let transcript = transcribe_at(
             &server.uri(),
             "test-secret-key",
-            &[0.0, 0.25],
+            &Arc::new(vec![0.0, 0.25]),
             Some("eng"),
             true,
         )
@@ -321,7 +329,7 @@ mod tests {
     #[tokio::test]
     async fn rejects_missing_key_without_sending_a_request() {
         let server = MockServer::start().await;
-        let error = transcribe_at(&server.uri(), " ", &[0.0], None, true)
+        let error = transcribe_at(&server.uri(), " ", &Arc::new(vec![0.0]), None, true)
             .await
             .unwrap_err()
             .to_string();
@@ -338,10 +346,16 @@ mod tests {
             .mount(&server)
             .await;
 
-        let error = transcribe_at(&server.uri(), "test-secret-key", &[0.0], None, true)
-            .await
-            .unwrap_err()
-            .to_string();
+        let error = transcribe_at(
+            &server.uri(),
+            "test-secret-key",
+            &Arc::new(vec![0.0]),
+            None,
+            true,
+        )
+        .await
+        .unwrap_err()
+        .to_string();
         assert!(error.contains("HTTP 401"));
         assert!(!error.contains("test-secret-key"));
     }

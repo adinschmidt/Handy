@@ -321,6 +321,7 @@ impl TranscriptionJobManager {
             // splits it itself where it has a length limit), so there are no
             // chunks to report or to yield to dictation between.
             let total = samples.len();
+            let samples = Arc::new(samples);
             let request = crate::transcription_provider::transcribe_cloud_clip(&settings, &samples);
             match tauri::async_runtime::block_on(crate::actions::complete_unless_cancelled(
                 request,

@@ -3,6 +3,8 @@ use anyhow::{anyhow, Result};
 use futures_util::{stream, StreamExt, TryStreamExt};
 use reqwest::multipart::Form;
 use serde::Deserialize;
+use std::ops::Range;
+use std::sync::Arc;
 
 const API_BASE_URL: &str = "https://api.superwhisper.com";
 const TRANSCRIPT_PATH: &str = "elevenlabs/v1/transcribe";
@@ -40,7 +42,7 @@ struct Word {
 
 pub async fn transcribe(
     credentials: SuperwhisperCredentials<'_>,
-    samples: &[f32],
+    samples: &Arc<Vec<f32>>,
     language: Option<&str>,
     keyterms: &[String],
     tag_audio_events: Option<bool>,
@@ -59,7 +61,7 @@ pub async fn transcribe(
 async fn transcribe_at(
     base_url: &str,
     credentials: SuperwhisperCredentials<'_>,
-    samples: &[f32],
+    samples: &Arc<Vec<f32>>,
     language: Option<&str>,
     keyterms: &[String],
     tag_audio_events: Option<bool>,
@@ -79,7 +81,7 @@ async fn transcribe_at(
 /// Split `samples` into ranges of at most `max` samples, cutting at the
 /// quietest moment shortly before each evenly spaced boundary so a cut lands
 /// between words where possible.
-pub(super) fn chunk_ranges(samples: &[f32], max: usize) -> Vec<std::ops::Range<usize>> {
+pub(super) fn chunk_ranges(samples: &[f32], max: usize) -> Vec<Range<usize>> {
     let max = max.max(1);
     let window = max / CUT_SEARCH_FRACTION;
     let mut ranges = Vec::new();
@@ -108,7 +110,7 @@ pub(super) fn chunk_ranges(samples: &[f32], max: usize) -> Vec<std::ops::Range<u
 async fn transcribe_chunked_at(
     base_url: &str,
     credentials: SuperwhisperCredentials<'_>,
-    samples: &[f32],
+    samples: &Arc<Vec<f32>>,
     language: Option<&str>,
     keyterms: &[String],
     tag_audio_events: Option<bool>,
@@ -127,7 +129,8 @@ async fn transcribe_chunked_at(
             transcribe_chunk(
                 base_url,
                 credentials,
-                &samples[range],
+                samples,
+                range,
                 language,
                 keyterms,
                 tag_audio_events,
@@ -160,12 +163,13 @@ async fn transcribe_chunked_at(
 async fn transcribe_chunk(
     base_url: &str,
     credentials: &SuperwhisperCredentials<'_>,
-    samples: &[f32],
+    samples: &Arc<Vec<f32>>,
+    range: Range<usize>,
     language: Option<&str>,
     keyterms: &[String],
     tag_audio_events: Option<bool>,
 ) -> Result<Response> {
-    let mut form = Form::new().part("file", super::opus_audio_part(samples).await?);
+    let mut form = Form::new().part("file", super::opus_audio_part(samples, range).await?);
     if let Some(enabled) = tag_audio_events {
         form = form.text("tag_audio_events", enabled.to_string());
     }
@@ -275,7 +279,7 @@ mod tests {
         let transcript = super::super::transcribe_cloud(
             settings.selected_transcription_provider,
             &settings,
-            &samples,
+            &Arc::new(samples),
         )
         .await
         .unwrap()
@@ -307,7 +311,7 @@ mod tests {
         let transcript = transcribe_at(
             &server.uri(),
             credentials(),
-            &[0.0, 0.25],
+            &Arc::new(vec![0.0, 0.25]),
             Some("en-CA"),
             &[" one ".into(), " ".into(), "two".into()],
             None,
@@ -355,9 +359,16 @@ mod tests {
             .mount(&server)
             .await;
         for preference in [None, Some(true), Some(false)] {
-            transcribe_at(&server.uri(), credentials(), &[0.0], None, &[], preference)
-                .await
-                .unwrap();
+            transcribe_at(
+                &server.uri(),
+                credentials(),
+                &Arc::new(vec![0.0]),
+                None,
+                &[],
+                preference,
+            )
+            .await
+            .unwrap();
         }
         let requests = server.received_requests().await.unwrap();
         assert!(!String::from_utf8_lossy(&requests[0].body).contains("tag_audio_events"));
@@ -381,7 +392,7 @@ mod tests {
             transcribe_at(
                 &server.uri(),
                 credentials(),
-                &[0.0],
+                &Arc::new(vec![0.0]),
                 Some("auto"),
                 &[],
                 None
@@ -433,7 +444,7 @@ mod tests {
         let transcript = transcribe_chunked_at(
             &server.uri(),
             credentials(),
-            &[0.1; 2500],
+            &Arc::new(vec![0.1; 2500]),
             None,
             &[],
             None,
@@ -455,11 +466,16 @@ mod tests {
                 x_id: value,
                 ..credentials()
             };
-            assert!(
-                transcribe_at(&server.uri(), invalid, &[0.0], None, &[], None)
-                    .await
-                    .is_err()
-            );
+            assert!(transcribe_at(
+                &server.uri(),
+                invalid,
+                &Arc::new(vec![0.0]),
+                None,
+                &[],
+                None
+            )
+            .await
+            .is_err());
         }
         assert!(server.received_requests().await.unwrap().is_empty());
     }
@@ -478,9 +494,16 @@ mod tests {
                 .await;
             let error = format!(
                 "{:#}",
-                transcribe_at(&server.uri(), credentials(), &[0.0], None, &[], None)
-                    .await
-                    .unwrap_err()
+                transcribe_at(
+                    &server.uri(),
+                    credentials(),
+                    &Arc::new(vec![0.0]),
+                    None,
+                    &[],
+                    None
+                )
+                .await
+                .unwrap_err()
             );
             for secret in [ID, LICENSE, SIGNATURE, "private-transcript"] {
                 assert!(!error.contains(secret));
