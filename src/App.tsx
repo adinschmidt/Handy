@@ -33,6 +33,7 @@ import { WhatsNewGate } from "./components/whats-new";
 import { useSettings } from "./hooks/useSettings";
 import { useSettingsStore } from "./stores/settingsStore";
 import { commands } from "@/bindings";
+import { initialLanguageReady } from "@/i18n";
 import { deleteRetiredModel } from "@/lib/models/retired";
 import { NoticePanel } from "@/components/notices/NoticePanel";
 import { getLanguageDirection, initializeRTL } from "@/lib/utils/rtl";
@@ -77,6 +78,7 @@ function App() {
   const [onboardingStep, setOnboardingStep] = useState<OnboardingStep | null>(
     null,
   );
+  const [languageReady, setLanguageReady] = useState(false);
   const [onboardingPreview, setOnboardingPreview] =
     useState<OnboardingPreviewStep | null>(null);
   // Set when a returning user's selected model is a retired (ONNX) model that
@@ -102,6 +104,7 @@ function App() {
 
   useEffect(() => {
     checkOnboardingStatus();
+    initialLanguageReady.then(() => setLanguageReady(true));
   }, []);
 
   // Initialize RTL direction when language changes
@@ -265,8 +268,8 @@ function App() {
     setOnboardingStep("done");
   };
 
-  // Still checking onboarding status
-  if (onboardingStep === null) {
+  // Still checking onboarding status, or loading the user's language
+  if (onboardingStep === null || !languageReady) {
     return null;
   }
 
