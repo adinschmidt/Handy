@@ -60,7 +60,7 @@
         }
       },
       "appimage": {
-        "bundleMediaFramework": true,
+        "bundleMediaFramework": false,
         "files": {
           "/usr/lib": "transcribe-libs"
         }
