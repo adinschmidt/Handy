@@ -290,6 +290,9 @@ impl ModelUnloadTimeout {
 pub enum SoundTheme {
     Marimba,
     Pop,
+    Hush,
+    Nudge,
+    Tick,
     Custom,
 }
 
@@ -298,6 +301,9 @@ impl SoundTheme {
         match self {
             SoundTheme::Marimba => "marimba",
             SoundTheme::Pop => "pop",
+            SoundTheme::Hush => "hush",
+            SoundTheme::Nudge => "nudge",
+            SoundTheme::Tick => "tick",
             SoundTheme::Custom => "custom",
         }
     }
@@ -686,7 +692,7 @@ fn default_audio_feedback_volume() -> f32 {
 }
 
 fn default_sound_theme() -> SoundTheme {
-    SoundTheme::Marimba
+    SoundTheme::Nudge
 }
 
 fn default_theme() -> Theme {
